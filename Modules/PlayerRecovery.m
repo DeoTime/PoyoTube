@@ -1,10 +1,13 @@
-// A terminal failure gets at most one native reload per watch session. All player state lives on the main thread.
+// A terminal failure gets at most one native retry until playback has recovered. All player state lives on the main thread.
+#import <YouTubeHeader/YTMainAppVideoPlayerOverlayViewController.h>
 #import <YouTubeHeader/YTPlayerViewController.h>
+#import "PlayerNativeRetry.h"
 #import "POYOPlayer.h"
 #import "POYOSettings.h"
 #import "poyo_recovery.h"
 
 extern id POYOPlayerPart(id owner, NSString *name); // PlayerCore.x
+extern YTMainAppVideoPlayerOverlayViewController *POYOPlayerOverlayController(void);
 extern BOOL POYOPlayerIsLive(void);
 extern BOOL POYOPlayerInPiP(void); // PlayerPlayback.x
 extern void POYORecordPlayback(NSString *message); // PlayerErrors.x
@@ -93,8 +96,10 @@ static void checkReload(POYORecoverySession *s) {
     }
     POYOPlayer *p = POYOPlayer.shared;
     poyo_recovery_action action = poyo_recovery_tick(&s->plan, mode(), p.time, p.duration, NSProcessInfo.processInfo.systemUptime);
-    if (action == POYO_RECOVERY_OPEN) openBackup(s, s->plan.position);
-    else if (action == POYO_RECOVERY_SEEK) {
+    if (action == POYO_RECOVERY_OPEN) {
+        POYORecordPlayback(@"Native retry timed out after 12 seconds");
+        openBackup(s, s->plan.position);
+    } else if (action == POYO_RECOVERY_SEEK) {
         // Avoid seeking recursively from inside YouTube's time callback.
         dispatch_async(dispatch_get_main_queue(), ^{
             if (s->plan.waiting && watchPage(s) && p.time < 3 && p.time < s->plan.position - 1)
@@ -121,23 +126,24 @@ void POYOPlaybackFailed(YTSingleVideoController *controller) {
             return;
         }
         // YouTube may already have replaced the failed item while handling the error.
-        BOOL sameItem = isCurrentItem(controller, s.owner);
-        if (!sameItem && POYOPlayerPart(s.owner, @"activeVideo")) return;
+        id active = POYOPlayerPart(s.owner, @"activeVideo");
+        if (active && !isCurrentItem(controller, s.owner)) return;
         poyo_recovery_mode choice = mode();
-        MLPlayerReloadContext *context = nil;
-        Class cls = NSClassFromString(@"MLPlayerReloadContext");
-        if (!s->plan.retried && (choice == POYO_RECOVERY_AUTO || choice == POYO_RECOVERY_NATIVE) &&
-            sameItem && [controller respondsToSelector:@selector(reloadPlayerWithContext:)] &&
-            [cls instancesRespondToSelector:@selector(initWithStartPlayback:refreshStreamingData:)])
-            context = [[cls alloc] initWithStartPlayback:YES refreshStreamingData:YES];
-        poyo_recovery_action action = poyo_recovery_failed(&s->plan, choice, context != nil, position, duration,
-                                                           NSProcessInfo.processInfo.systemUptime);
-        if (action == POYO_RECOVERY_OPEN) openBackup(s, s->plan.position);
-        else if (action == POYO_RECOVERY_RELOAD) {
-            POYORecordPlayback(@"Retrying with fresh playback data");
-            [controller reloadPlayerWithContext:context];
+        double now = NSProcessInfo.processInfo.systemUptime;
+        BOOL ready = poyo_recovery_can_retry(&s->plan, position, now);
+        POYONativeRetry retry = nil;
+        if (ready && (choice == POYO_RECOVERY_AUTO || choice == POYO_RECOVERY_NATIVE))
+            retry = POYOPrepareNativeRetry(active ? controller : nil, active, POYOPlayerOverlayController());
+        poyo_recovery_action action = poyo_recovery_failed(&s->plan, choice, retry != nil, position, duration, now);
+        if (action == POYO_RECOVERY_OPEN) {
+            if (choice == POYO_RECOVERY_BACKUP) POYORecordPlayback(@"Backup player selected in settings");
+            else if (!ready) POYORecordPlayback(@"Playback failed again before the native retry stabilized");
+            else POYORecordPlayback(@"No native reload or retry action available for this player");
+            openBackup(s, s->plan.position);
+        } else if (action == POYO_RECOVERY_RELOAD) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, POYO_RECOVERY_TIMEOUT * NSEC_PER_SEC),
-                           dispatch_get_main_queue(), ^{ checkReload(s); });
+                           dispatch_get_main_queue(), ^{ if (s->plan.started == now) checkReload(s); });
+            retry();
         } else if (s->plan.finished) POYORecordPlayback(@"No further native retry available");
     });
 }
@@ -147,7 +153,7 @@ __attribute__((constructor)) static void setupRecovery(void) {
         POYOAddChoice(@"playback_recovery", @"auto", @[@"auto", @"backup", @"native", @"off"],
             @[@"Automatic", @"Backup player on error", @"Retry native player only", @"Off"],
             POYOPagePlayer, @"Playback recovery", @"When playback stops",
-            @"Automatic retries once. If playback fails again or stalls for 12 seconds, YouTube’s embedded player opens here near the same time. Some videos don’t allow embedding.");
+            @"Automatic retries in YouTube’s player first. If the retry is unavailable, fails again right away or stalls for 12 seconds, the embedded player opens here near the same time. Some videos don’t allow embedding.");
         POYOAddBool(@"button_backup", YES, POYOPagePlayer, @"Playback recovery", @"Show backup player button",
             @"Open the same video in YouTube’s embedded player without waiting for an error. It has its own controls and sign-in.");
         POYOOverlayButton *button = [POYOOverlayButton new];

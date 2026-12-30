@@ -20,10 +20,57 @@ static void test_failure(void) {
     CHECK(poyo_recovery_tick(&s, POYO_RECOVERY_AUTO, 51, 1396, 102) == POYO_RECOVERY_IDLE);
     CHECK(!s.waiting && !s.finished);
     CHECK(poyo_recovery_tick(&s, POYO_RECOVERY_AUTO, 61, 1396, 113) == POYO_RECOVERY_IDLE);
-    // A second cutoff uses the new time and never loops the native reload.
-    CHECK(poyo_recovery_failed(&s, POYO_RECOVERY_AUTO, true, 101, 1396, 152) == POYO_RECOVERY_OPEN);
+    // Once playback recovers, a later interruption gets its own position and seek.
+    CHECK(poyo_recovery_failed(&s, POYO_RECOVERY_AUTO, true, 101, 1396, 152) == POYO_RECOVERY_RELOAD);
+    CHECK(s.position == 101 && s.waiting && !s.sought && !s.resumed);
+    CHECK(poyo_recovery_tick(&s, POYO_RECOVERY_AUTO, 0.4, 1396, 152.5) == POYO_RECOVERY_SEEK);
+    CHECK(poyo_recovery_failed(&s, POYO_RECOVERY_AUTO, true, 0, 0, 154) == POYO_RECOVERY_OPEN);
     CHECK(s.position == 101 && s.finished);
-    CHECK(poyo_recovery_failed(&s, POYO_RECOVERY_AUTO, true, 101, 1396, 153) == POYO_RECOVERY_IDLE);
+    CHECK(poyo_recovery_failed(&s, POYO_RECOVERY_AUTO, true, 101, 1396, 155) == POYO_RECOVERY_IDLE);
+}
+
+static void test_native_routes(void) {
+    // The context initializer can exist even when the item has no reloadPlayerWithContext:.
+    for (unsigned mask = 0; mask < 16; ++mask) {
+        bool context = mask & 1, item = mask & 2, media = mask & 4, tap = mask & 8;
+        poyo_retry_route route = poyo_recovery_route(context, item, media, tap);
+        CHECK((route == POYO_RETRY_ITEM) == (context && item));
+        CHECK((route == POYO_RETRY_MEDIA) == (context && !item && media));
+        CHECK((route == POYO_RETRY_TAP) == (tap && !(context && (item || media))));
+        CHECK((route == POYO_RETRY_NONE) == (!tap && !(context && (item || media))));
+    }
+    const double stops[][2] = {{25, 1200}, {48, 1200}, {46, 60}, {17, 1400}};
+    for (int i = 0; i < 4; ++i) {
+        for (int media = 0; media <= 1; ++media) {
+            poyo_recovery s = {0};
+            poyo_retry_route route = poyo_recovery_route(true, false, media, true);
+            CHECK(route == (media ? POYO_RETRY_MEDIA : POYO_RETRY_TAP));
+            CHECK(poyo_recovery_failed(&s, POYO_RECOVERY_AUTO, route != POYO_RETRY_NONE,
+                                       stops[i][0], stops[i][1], 100) == POYO_RECOVERY_RELOAD);
+            CHECK(s.position == stops[i][0] && s.waiting);
+            CHECK(poyo_recovery_tick(&s, POYO_RECOVERY_AUTO, 0.2, stops[i][1], 101) == POYO_RECOVERY_SEEK);
+            CHECK(poyo_recovery_tick(&s, POYO_RECOVERY_AUTO, stops[i][0] + 1, stops[i][1], 102) == POYO_RECOVERY_IDLE);
+            CHECK(s.resumed && !s.waiting);
+        }
+    }
+}
+
+static void test_retry_limits(void) {
+    poyo_recovery s = {0};
+    CHECK(poyo_recovery_failed(&s, POYO_RECOVERY_AUTO, true, 25, 1200, 100) == POYO_RECOVERY_RELOAD);
+    CHECK(!poyo_recovery_can_retry(&s, 48, 113.5)); // no evidence of playback yet
+    CHECK(poyo_recovery_tick(&s, POYO_RECOVERY_AUTO, 26, 1200, 103) == POYO_RECOVERY_IDLE);
+    CHECK(!poyo_recovery_can_retry(&s, 48, 111.99)); // a large seek alone is not enough
+    CHECK(!poyo_recovery_can_retry(&s, 26, 120)); // nor is elapsed time alone
+    CHECK(poyo_recovery_can_retry(&s, 48, 113.5));
+    poyo_recovery stalled = s;
+    CHECK(poyo_recovery_failed(&stalled, POYO_RECOVERY_AUTO, true, 26, 1200, 120) == POYO_RECOVERY_OPEN);
+    CHECK(!poyo_recovery_can_retry(&stalled, 60, 180));
+    CHECK(poyo_recovery_failed(&s, POYO_RECOVERY_AUTO, true, 48, 1200, 113.5) == POYO_RECOVERY_RELOAD);
+    CHECK(s.waiting && !s.resumed && s.position == 48);
+    CHECK(poyo_recovery_failed(&s, POYO_RECOVERY_AUTO, true, 48, 1200, 114) == POYO_RECOVERY_IDLE);
+    CHECK(poyo_recovery_failed(&s, POYO_RECOVERY_AUTO, true, 48, 1200, 115) == POYO_RECOVERY_OPEN);
+    CHECK(!poyo_recovery_can_retry(&s, 90, 150));
 }
 
 static void test_stall(void) {
@@ -106,6 +153,8 @@ static void test_input(void) {
 
 int main(void) {
     test_failure();
+    test_native_routes();
+    test_retry_limits();
     test_stall();
     test_modes();
     test_manual();

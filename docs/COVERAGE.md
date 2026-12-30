@@ -582,7 +582,9 @@ These are parts of ReVanced that have no switch in its settings, or that are cho
 
 ## Playback recovery
 
-In **Player → Playback recovery → When playback stops**, Automatic asks the native player for fresh playback data once per video. If that feature is unavailable, the retry fails, playback stalls for 12 seconds during the retry, or the same video fails again, PoyoTube opens [YouTube’s embedded player](https://developers.google.com/youtube/player_parameters) over the watch page near the saved time. You can skip the native retry, use only the retry, or turn off automatic recovery.
+In **Player → Playback recovery → When playback stops**, Automatic first tries to refresh the native player’s playback data or use YouTube’s own Tap to retry action. If neither is available, the retry fails again right away or playback stalls for 12 seconds, PoyoTube opens [YouTube’s embedded player](https://developers.google.com/youtube/player_parameters) over the watch page near the saved time. You can skip the native retry, use only the retry, or turn off automatic recovery.
+
+Each interruption gets one native attempt. Another becomes available after playback resumes, the video advances at least 10 seconds beyond the cutoff and 12 seconds have passed since the attempt. **Diagnostics → Playback errors** records which action ran and why the backup opened. The native methods vary between YouTube versions, so a single “changed” line in the hook list can be normal.
 
 The **Open backup player** button in the video controls also works before a cutoff. Tap Done to return to the watch page. The backup has its own YouTube controls and an isolated web session. Some videos require sign-in or disallow embedding. PoyoTube’s native player settings don’t apply inside the embed.
 

@@ -11,6 +11,19 @@ bool poyo_recovery_video_id(const char *id) {
     return id[11] == 0;
 }
 
+poyo_retry_route poyo_recovery_route(bool context, bool item, bool media, bool tap) {
+    if (context && item) return POYO_RETRY_ITEM;
+    if (context && media) return POYO_RETRY_MEDIA;
+    return tap ? POYO_RETRY_TAP : POYO_RETRY_NONE;
+}
+
+bool poyo_recovery_can_retry(const poyo_recovery *s, double position, double now) {
+    if (s->finished || s->waiting || !isfinite(position) || !isfinite(now)) return false;
+    // One attempt per interruption. Both clocks must advance before a later stop can retry again.
+    return !s->retried || (s->resumed && now - s->started >= POYO_RECOVERY_TIMEOUT &&
+                           position - s->position >= POYO_RECOVERY_PROGRESS);
+}
+
 static poyo_recovery_action finish(poyo_recovery *s, poyo_recovery_mode mode) {
     s->finished = true;
     s->waiting = false;
@@ -36,9 +49,11 @@ poyo_recovery_action poyo_recovery_failed(poyo_recovery *s, poyo_recovery_mode m
     // Let YouTube handle startup failures, end of playback and items without a known duration.
     if (!isfinite(position) || !isfinite(duration) || position < 1 || duration - position <= 1)
         return POYO_RECOVERY_IDLE;
+    bool retry = can_reload && mode != POYO_RECOVERY_BACKUP && poyo_recovery_can_retry(s, position, now);
     s->position = position;
-    if (s->retried || mode == POYO_RECOVERY_BACKUP || !can_reload) return finish(s, mode);
+    if (!retry) return finish(s, mode);
     s->retried = s->waiting = true;
+    s->resumed = s->sought = false;
     s->started = now;
     return POYO_RECOVERY_RELOAD;
 }
@@ -50,6 +65,7 @@ poyo_recovery_action poyo_recovery_tick(poyo_recovery *s, poyo_recovery_mode mod
     if (isfinite(position) && isfinite(duration) && duration > s->position) {
         if (position > s->position + 0.5) {
             s->waiting = false;
+            s->resumed = true;
             return POYO_RECOVERY_IDLE;
         }
         // Some versions keep the position. Only seek after a fresh item actually starts near zero.

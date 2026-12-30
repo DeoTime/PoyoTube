@@ -5,6 +5,10 @@
 - Which `NSBundle` and SSO methods to hook comes from [IAmYouTube](https://github.com/PoomSmart/IAmYouTube), under the license below.
 - That notifications need the installed ID instead was found by [uYouEnhanced](https://github.com/arichornlover/uYouEnhanced). None of its code is used.
 
+## Playback recovery
+
+References for the YouTube player methods in `Modules/PlayerNativeRetry.m` include [YouTubeHeader](https://github.com/PoomSmart/YouTubeHeader), [YTPlaybackFix](https://github.com/Mark02-2012/YTPlaybackFix/blob/main/Refresh.xm) by Mark02 for the retry responder, and [YTKACE](https://github.com/itzzace/ytkace/blob/main/Tweak/Features/Playback/PlaybackFixHooks.mm) for the media player callback. PoyoTube selects an action at runtime and manages its own retry and resume logic.
+
 ## IAmYouTube
 
 ```

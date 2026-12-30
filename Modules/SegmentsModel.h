@@ -6,7 +6,6 @@ NS_ASSUME_NONNULL_BEGIN
 @interface POYOSegmentKind : NSObject
 @property (nonatomic, readonly) NSString *api;      // category name used by the service
 @property (nonatomic, readonly) NSString *title, *detail;
-@property (nonatomic, readonly) NSString *noun;     // completes "Skip ..." and "Skipped ..."
 @property (nonatomic, readonly) BOOL isHighlight, isDraft;
 @property (nonatomic, readonly) poyo_seg_mode mode;
 @property (nonatomic, readonly) UIColor *color; // with its opacity

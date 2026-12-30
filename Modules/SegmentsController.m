@@ -1,4 +1,5 @@
 #import "SegmentsController.h"
+#import "SegmentsMessages.h"
 #import "SegmentsOverlay.h"
 #import "NetClient.h"
 #import "POYOPlayer.h"
@@ -8,6 +9,8 @@
 // PlayerCore.x
 extern BOOL POYOPlayerIsLive(void);
 extern float POYOPlayerRate(void);
+extern BOOL POYOPlayerInPiP(void); // PlayerPlayback.x
+extern BOOL POYOBackupVisible(void); // PlayerBackup.m
 
 static NSString *const kSeenGuidelines = @"segments.guidelines";
 static NSString *const kGuidelines = @"https://wiki.sponsor.ajay.app/w/Guidelines";
@@ -36,10 +39,11 @@ static BOOL flag(id target, NSString *name) {
     poyo_sched _sched;
     poyo_step _now;
     POYOSegmentOverlay *_overlay;
+    POYOSkipMessages *_messages;
     NSHashTable<UIView *> *_bars;
     NSMapTable<UIView *, POYOSegmentMarks *> *_marks;
-    NSUInteger _loadTurn, _wakeTurn, _noticeCount;
-    double _lastTime, _noticeAt, _lastDuration;
+    NSUInteger _loadTurn, _wakeTurn;
+    double _lastTime, _lastDuration;
     BOOL _controlsVisible, _failedBefore, _barsStale, _barsActive;
     double _draftStart, _draftEnd; // -1 if unset
     BOOL _draftOpen, _draftTried;
@@ -49,6 +53,7 @@ static BOOL flag(id target, NSString *name) {
 - (instancetype)init {
     if ((self = [super init])) {
         _segments = @[];
+        _messages = [POYOSkipMessages new];
         _bars = [NSHashTable weakObjectsHashTable];
         _marks = [NSMapTable weakToStrongObjectsMapTable];
         _draftStart = _draftEnd = -1;
@@ -62,6 +67,7 @@ static BOOL flag(id target, NSString *name) {
     [c addObserver:self selector:@selector(timeChanged) name:POYOTimeChanged object:nil];
     [c addObserver:self selector:@selector(controlsChanged:) name:POYOOverlayShown object:nil];
     [c addObserver:self selector:@selector(settingChanged:) name:POYOSettingChanged object:nil];
+    [c addObserver:self selector:@selector(clearNotice) name:UIApplicationDidEnterBackgroundNotification object:nil];
 }
 
 #pragma mark - State
@@ -94,12 +100,16 @@ static BOOL flag(id target, NSString *name) {
 - (double)mediaTime { return number(POYOPlayer.shared.controller, @"currentVideoMediaTime", POYOPlayer.shared.time); } // [21.51.1]
 - (double)rate { float r = POYOPlayerRate(); return r > 0 ? r : 1; }
 
+- (void)clearNotice {
+    [_messages cancel];
+    [_overlay showNotice:nil seconds:0];
+}
 - (void)videoChanged {
     _fetched = nil; _preview = _nextPreview = nil;
     _draftOpen = _draftTried = NO; _draftStart = _draftEnd = -1;
-    _lastTime = 0; _lastDuration = 0; _noticeCount = 0;
+    _lastTime = 0; _lastDuration = 0;
     poyo_sched_init(&_sched, NULL, 0, true, 4); // nothing carries over from the last video
-    [_overlay showNotice:nil seconds:0];
+    [self clearNotice];
     [_overlay showDraft:nil];
     [self rebuild];
     [self load];
@@ -134,6 +144,7 @@ static BOOL flag(id target, NSString *name) {
     if (![key hasPrefix:@"segments."]) return;
     dispatch_async(dispatch_get_main_queue(), ^{
         BOOL needsData = [key isEqualToString:@"segments.enabled"] || [key isEqualToString:@"segments.server"];
+        if (needsData || !POYOBool(@"segments.notice")) [self clearNotice];
         if ([key hasPrefix:@"segments.color."]) POYOSegmentsSplitColors(); // later than the change, so an import is complete
         if (needsData) self->_fetched = nil;
         [self rebuild];
@@ -178,6 +189,7 @@ static BOOL flag(id target, NSString *name) {
 
 - (void)timeChanged {
     BOOL active = ![self inAd] && [self isActive];
+    if (!active && _barsActive) [self clearNotice];
     if (_lastDuration != self.duration || active != _barsActive) { _lastDuration = self.duration; _barsActive = active; _barsStale = YES; }
     if (_barsStale) { _barsStale = NO; [self refreshBars]; }
     [self step];
@@ -217,14 +229,6 @@ static BOOL flag(id target, NSString *name) {
     });
 }
 
-- (NSString *)nounFor:(POYOVideoSegment *)s {
-    // The same category means different things early and late in a video.
-    double place = self.duration > 0 ? s.start / self.duration : 0;
-    if ([s.kind.api isEqualToString:@"intro"] && place > 0.25) return @"intermission";
-    if ([s.kind.api isEqualToString:@"preview"] && place > 0.75) return @"recap";
-    return s.kind.noun;
-}
-
 - (void)didSkipFrom:(double)from position:(double)position to:(double)target {
     NSMutableArray<POYOVideoSegment *> *done = [NSMutableArray new];
     BOOL jumped = NO;
@@ -240,16 +244,19 @@ static BOOL flag(id target, NSString *name) {
         // Not while the scheduler is still in use further up.
         dispatch_async(dispatch_get_main_queue(), ^{ [self rebuild]; [self timeChanged]; });
         POYOToast(@"That was the skip. Submit the segment if it felt right.");
-        return; // no undo for a rehearsal
+        return;
     }
     if (!POYOBool(@"segments.notice") || !done.count) return;
-    double now = self.wallTime;
-    _noticeCount = now - _noticeAt < 1 ? _noticeCount + done.count : done.count;
-    _noticeAt = now;
-    NSString *what = _noticeCount > 1 ? [NSString stringWithFormat:@"Skipped %lu segments", (unsigned long)_noticeCount]
-        : jumped ? @"Jumped to the highlight" : [@"Skipped " stringByAppendingString:[self nounFor:done.firstObject]];
-    [self attachOverlay];
-    [_overlay showNotice:[what stringByAppendingString:@" · Undo"] seconds:POYOInt(@"segments.notice_seconds")];
+    POYOVideoSegment *first = done.firstObject;
+    NSString *message = POYOSegmentLabel(first.kind.api, first.start, self.duration, YES);
+    __weak UIViewController *owner = POYOPlayer.shared.controller;
+    [_messages enqueue:message count:done.count show:^(NSString *text) {
+        if (!owner || owner != POYOPlayer.shared.controller || !owner.viewIfLoaded.window ||
+            UIApplication.sharedApplication.applicationState != UIApplicationStateActive || POYOPlayerInPiP() ||
+            POYOBackupVisible() || !POYOBool(@"segments.notice") || ![self isActive] || [self inAd]) return;
+        [self attachOverlay];
+        [self->_overlay showNotice:text seconds:POYOInt(@"segments.notice_seconds")];
+    }];
 }
 - (void)count:(NSArray<POYOVideoSegment *> *)done seconds:(double)seconds {
     NSInteger fresh = 0;
@@ -275,11 +282,6 @@ static BOOL flag(id target, NSString *name) {
     if (_overlay.offersSkip && _now.button >= 0) [self skipIndex:_now.button];
     else if (_overlay.offersHighlight && _now.highlight >= 0) [self skipIndex:_now.highlight];
 }
-- (void)undo {
-    if ([self inAd]) return;
-    double back = poyo_sched_undo(&_sched, self.wallTime);
-    if (back >= 0) [POYOPlayer.shared seekTo:back];
-}
 
 #pragma mark - Drawing
 
@@ -293,7 +295,6 @@ static BOOL flag(id target, NSString *name) {
         __weak typeof(self) weak = self;
         _overlay.onSkip = ^{ POYOSegments *s = weak; if (s && s->_now.button >= 0) [s skipIndex:s->_now.button]; };
         _overlay.onHighlight = ^{ POYOSegments *s = weak; if (s && s->_now.highlight >= 0) [s skipIndex:s->_now.highlight]; };
-        _overlay.onUndo = ^{ [weak undo]; };
         _overlay.onTools = ^{ POYOSegmentsShowTools(); };
         _overlay.onDraft = ^(POYODraftAction action, UIView *source) { [weak draft:action from:source]; };
     }
@@ -305,8 +306,8 @@ static BOOL flag(id target, NSString *name) {
     if (skip || jump) [self attachOverlay];
     BOOL compact = POYOBool(@"segments.compact");
     POYOVideoSegment *s = skip ? _segments[_now.button] : nil, *h = jump ? _segments[_now.highlight] : nil;
-    [_overlay showSkip:!s ? nil : compact ? @"Skip" : [@"Skip " stringByAppendingString:[self nounFor:s]] color:s.kind.color];
-    [_overlay showHighlight:!h ? nil : compact ? @"Highlight" : @"Go to highlight" color:h.kind.color];
+    [_overlay showSkip:!s ? nil : compact ? @"Skip" : POYOSegmentLabel(s.kind.api, s.start, self.duration, NO) color:s.kind.color];
+    [_overlay showHighlight:!h ? nil : compact ? @"Highlight" : POYOSegmentLabel(h.kind.api, h.start, self.duration, NO) color:h.kind.color];
 }
 
 - (NSArray<POYOSegmentMark *> *)currentMarks {

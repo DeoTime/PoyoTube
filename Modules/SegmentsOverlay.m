@@ -2,11 +2,14 @@
 #import "POYOSettings.h"
 #import <objc/message.h>
 
+extern UIColor *POYOShellBackground(BOOL dark); // ShellTheme.x
+extern UIUserInterfaceStyle POYOShellStyle(UIView *view);
+
 @implementation POYOSegmentOverlay {
-    UIButton *_skip, *_highlight, *_notice;
+    UIButton *_skip, *_highlight;
+    __weak UIView *_notice;
     UIStackView *_buttons, *_draft;
     UILabel *_draftLabel;
-    NSUInteger _noticeTurn;
     NSArray<NSLayoutConstraint *> *_pins;
 }
 
@@ -15,10 +18,9 @@
     __weak typeof(self) weak = self;
     _skip = [self pillWithSymbol:@"forward.end.fill" action:^{ POYOSegmentOverlay *s = weak; if (s.onSkip) s.onSkip(); }];
     _highlight = [self pillWithSymbol:@"star.fill" action:^{ POYOSegmentOverlay *s = weak; if (s.onHighlight) s.onHighlight(); }];
-    _notice = [self pillWithSymbol:@"arrow.uturn.backward" action:^{ POYOSegmentOverlay *s = weak; [s showNotice:nil seconds:0]; if (s.onUndo) s.onUndo(); }];
     for (UIButton *b in @[_skip, _highlight]) [b addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(held:)]];
 
-    _buttons = [[UIStackView alloc] initWithArrangedSubviews:@[_notice, _highlight, _skip]];
+    _buttons = [[UIStackView alloc] initWithArrangedSubviews:@[_highlight, _skip]];
     _buttons.axis = UILayoutConstraintAxisVertical; _buttons.alignment = UIStackViewAlignmentTrailing; _buttons.spacing = 8;
     [self buildDraftPanel];
     for (UIView *v in @[_buttons, _draft]) { v.translatesAutoresizingMaskIntoConstraints = NO; [self addSubview:v]; }
@@ -94,10 +96,16 @@
     return hit == self || hit == _buttons ? nil : hit;
 }
 
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    if (!self.window) [self showNotice:nil seconds:0];
+}
+- (BOOL)tooSmall { return self.bounds.size.width < 280 || self.bounds.size.height < 150; }
 - (void)layoutSubviews {
     [super layoutSubviews];
     // The minimised player and tiny Stage Manager windows have no room for buttons.
-    BOOL tiny = self.bounds.size.width < 280 || self.bounds.size.height < 150;
+    BOOL tiny = [self tooSmall];
+    if (tiny && _notice) [self showNotice:nil seconds:0];
     _buttons.alpha = _draft.alpha = tiny ? 0 : 1;
     _buttons.userInteractionEnabled = _draft.userInteractionEnabled = !tiny;
 }
@@ -129,16 +137,61 @@
 - (void)showHighlight:(NSString *)title color:(UIColor *)color { [self setButton:_highlight title:title color:color]; }
 
 - (void)showNotice:(NSString *)text seconds:(double)seconds {
-    NSUInteger turn = ++_noticeTurn;
-    if (!text) { _notice.hidden = YES; return; }
-    _notice.accessibilityHint = @"Goes back to before the skip.";
-    [self setButton:_notice title:text color:nil];
-    __weak typeof(self) weak = self;
-    // VoiceOver users need longer to reach it.
-    double shown = UIAccessibilityIsVoiceOverRunning() ? MAX(seconds, 8) : seconds;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(shown * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        POYOSegmentOverlay *s = weak;
-        if (s && s->_noticeTurn == turn) s->_notice.hidden = YES;
+    [_notice removeFromSuperview];
+    _notice = nil;
+    UIWindow *window = self.window;
+    if (!text.length || !window || [self tooSmall]) return;
+
+    // ReVanced positions this message relative to the screen. Use this player's window in Split View.
+    UIView *notice = [UIView new];
+    notice.translatesAutoresizingMaskIntoConstraints = NO;
+    notice.userInteractionEnabled = NO;
+    notice.accessibilityElementsHidden = YES; // Announce once, without adding a focus stop.
+    notice.layer.cornerRadius = 20;
+    BOOL dark = (POYOShellStyle(self) ?: self.traitCollection.userInterfaceStyle) == UIUserInterfaceStyleDark;
+    UIColor *light = POYOShellBackground(NO) ?: UIColor.whiteColor;
+    UIColor *night = POYOShellBackground(YES) ?: [UIColor colorWithWhite:0.06 alpha:1];
+    CGFloat white = 0;
+    notice.backgroundColor = dark ? night : light;
+    if (dark && [night getWhite:&white alpha:NULL] && white == 0)
+        notice.backgroundColor = [UIColor colorWithWhite:8.0 / 255 alpha:1];
+
+    UILabel *label = [UILabel new];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    label.font = [UIFontMetrics.defaultMetrics scaledFontForFont:[UIFont systemFontOfSize:14]];
+    label.adjustsFontForContentSizeCategory = YES;
+    label.textColor = dark ? light : night;
+    label.textAlignment = NSTextAlignmentCenter;
+    label.numberOfLines = 0;
+    label.text = text;
+    [notice addSubview:label];
+    notice.alpha = 0;
+    [window addSubview:notice];
+    _notice = notice;
+    // Keep 60% of the shorter window dimension through rotation and live resizing.
+    NSLayoutConstraint *width = [notice.widthAnchor constraintEqualToAnchor:window.widthAnchor multiplier:0.6];
+    width.priority = UILayoutPriorityRequired - 1;
+    [NSLayoutConstraint activateConstraints:@[
+        width, [notice.widthAnchor constraintLessThanOrEqualToAnchor:window.heightAnchor multiplier:0.6],
+        [notice.heightAnchor constraintGreaterThanOrEqualToConstant:48],
+        [notice.centerXAnchor constraintEqualToAnchor:window.centerXAnchor],
+        [notice.bottomAnchor constraintEqualToAnchor:window.safeAreaLayoutGuide.bottomAnchor constant:-72],
+        [label.leadingAnchor constraintEqualToAnchor:notice.leadingAnchor constant:16],
+        [label.trailingAnchor constraintEqualToAnchor:notice.trailingAnchor constant:-16],
+        [label.topAnchor constraintEqualToAnchor:notice.topAnchor constant:8],
+        [label.bottomAnchor constraintEqualToAnchor:notice.bottomAnchor constant:-8]]];
+
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, text);
+    CGFloat opacity = UIAccessibilityIsReduceTransparencyEnabled() ? 1 : 0.8;
+    double fade = UIAccessibilityIsReduceMotionEnabled() ? 0 : 0.15;
+    [UIView animateWithDuration:fade animations:^{ notice.alpha = opacity; }];
+    // A previous timeout may only remove its own view.
+    __weak UIView *weakNotice = notice;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((seconds - 0.2) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIView *shown = weakNotice;
+        if (!shown.superview) return;
+        [UIView animateWithDuration:fade animations:^{ shown.alpha = 0; }
+                         completion:^(BOOL finished) { [shown removeFromSuperview]; }];
     });
 }
 - (void)showDraft:(NSString *)text {

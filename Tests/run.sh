@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds each Tests/*.c together with every Core/*.c and runs it under the address and undefined-behaviour sanitizers.
-# On macOS also run the Foundation test of the native player calls.
+# On macOS also run the Foundation tests of native player calls and skip messages.
 #   Tests/run.sh             all tests
 #   Tests/run.sh test_logic  only Tests/test_logic*.c
 # Environment: CC (default: first of gcc, clang that has the sanitizer runtime), DISTRO (WSL distribution, default Debian).
@@ -39,7 +39,9 @@ failed=0; core=(Core/*.c)
 limit=(); command -v timeout >/dev/null && limit=(timeout 50) # a Mac has none
 compile_test() {
     local flags=(-std=gnu17 -g -O1 -Wall -Wextra -Werror "${san[@]}" -ICore)
-    if [[ $1 == Tests/test_native_retry.m ]]; then
+    if [[ $1 == Tests/test_skip_messages.m ]]; then
+        "$cc" "${flags[@]}" -fobjc-arc -fblocks -framework Foundation -IModules -o "$2" "$1" Modules/SegmentsMessages.m
+    elif [[ $1 == Tests/test_native_retry.m ]]; then
         "$cc" "${flags[@]}" -c Core/poyo_recovery.c -o "$out/recovery.o" &&
         "$cc" "${flags[@]}" -fobjc-arc -fblocks -framework Foundation -IModules -o "$2" \
             "$1" Modules/PlayerNativeRetry.m "$out/recovery.o"

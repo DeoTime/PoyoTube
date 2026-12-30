@@ -1,11 +1,11 @@
-// Views on top of the video: skip and highlight buttons, the undo notice, and the panel for new segments.
+// Skip and highlight buttons, the automatic skip message, and the panel for new segments.
 #import <UIKit/UIKit.h>
 NS_ASSUME_NONNULL_BEGIN
 
 typedef NS_ENUM(NSInteger, POYODraftAction) { POYODraftBack, POYODraftForward, POYODraftMark, POYODraftEdit, POYODraftPreview, POYODraftSubmit, POYODraftClose };
 
 @interface POYOSegmentOverlay : UIView
-@property (nonatomic, copy, nullable) void (^onSkip)(void), (^onHighlight)(void), (^onUndo)(void);
+@property (nonatomic, copy, nullable) void (^onSkip)(void), (^onHighlight)(void);
 @property (nonatomic, copy, nullable) void (^onTools)(void);
 @property (nonatomic, copy, nullable) void (^onDraft)(POYODraftAction action, UIView *source);
 @property (nonatomic, readonly) BOOL offersSkip, offersHighlight;

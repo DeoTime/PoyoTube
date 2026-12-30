@@ -10,18 +10,18 @@ static const NSTimeInterval kModeratorKeep = 3 * 24 * 3600, kModeratorRetry = 36
 
 #pragma mark - Categories
 
-typedef struct { __unsafe_unretained NSString *api, *title, *detail, *noun, *mode, *color; } KindRow;
+typedef struct { __unsafe_unretained NSString *api, *title, *detail, *mode, *color; } KindRow;
 static const KindRow kKinds[] = {
-    {@"sponsor", @"Sponsor", @"Paid promotion inside the video.", @"sponsor", @"once", @"#00D400"},
-    {@"selfpromo", @"Self-promotion", @"Merchandise, donations, or unpaid shout-outs.", @"self-promotion", @"button", @"#FFFF00"},
-    {@"interaction", @"Interaction reminder", @"Asks viewers to like, subscribe, or follow.", @"reminder", @"button", @"#CC00FF"},
-    {@"poi_highlight", @"Highlight", @"The moment most viewers come for. Offers a jump to it.", @"highlight", @"button", @"#FF1684"},
-    {@"intro", @"Intro or intermission", @"Animations and pauses without content.", @"intro", @"button", @"#00FFFF"},
-    {@"outro", @"Credits or end cards", @"Closing credits and end screens.", @"outro", @"button", @"#0202ED"},
-    {@"preview", @"Preview or recap", @"Clips of what is coming or what came before.", @"preview", @"off", @"#008FD6"},
-    {@"hook", @"Hook or greeting", @"Teasers, hellos and goodbyes.", @"hook", @"off", @"#395699"},
-    {@"filler", @"Tangent or joke", @"Asides that the main topic does not need.", @"tangent", @"off", @"#7300FF"},
-    {@"music_offtopic", @"Non-music part", @"Talking or skits in a music video.", @"non-music part", @"button", @"#FF9900"},
+    {@"sponsor", @"Sponsor", @"Paid promotion inside the video.", @"once", @"#00D400"},
+    {@"selfpromo", @"Self-promotion", @"Merchandise, donations, or unpaid shout-outs.", @"button", @"#FFFF00"},
+    {@"interaction", @"Interaction reminder", @"Asks viewers to like, subscribe, or follow.", @"button", @"#CC00FF"},
+    {@"poi_highlight", @"Highlight", @"The moment most viewers come for. Offers a jump to it.", @"button", @"#FF1684"},
+    {@"intro", @"Intro or intermission", @"Animations and pauses without content.", @"button", @"#00FFFF"},
+    {@"outro", @"Credits or end cards", @"Closing credits and end screens.", @"button", @"#0202ED"},
+    {@"preview", @"Preview or recap", @"Clips of what is coming or what came before.", @"off", @"#008FD6"},
+    {@"hook", @"Hook or greeting", @"Teasers, hellos and goodbyes.", @"off", @"#395699"},
+    {@"filler", @"Tangent or joke", @"Asides that the main topic does not need.", @"off", @"#7300FF"},
+    {@"music_offtopic", @"Non-music part", @"Talking or skits in a music video.", @"button", @"#FF9900"},
 };
 static NSArray<NSString *> *modeValues(void) { return @[@"off", @"mark", @"button", @"once", @"auto"]; } // same order as poyo_seg_mode
 NSString *POYOSegmentModeValue(poyo_seg_mode mode) { return modeValues()[mode]; }
@@ -47,7 +47,7 @@ static UIColor *colorFrom(NSString *text, NSInteger opacity) {
 }
 + (POYOSegmentKind *)draft {
     static POYOSegmentKind *d; static dispatch_once_t once;
-    dispatch_once(&once, ^{ d = [[POYOSegmentKind alloc] initWithRow:(KindRow){@"", @"New segment", @"", @"new segment", @"auto", @"#FFFFFFFF"}]; });
+    dispatch_once(&once, ^{ d = [[POYOSegmentKind alloc] initWithRow:(KindRow){@"", @"New segment", @"", @"auto", @"#FFFFFFFF"}]; });
     return d;
 }
 + (POYOSegmentKind *)named:(NSString *)api {
@@ -57,7 +57,6 @@ static UIColor *colorFrom(NSString *text, NSInteger opacity) {
 - (NSString *)api { return _row.api; }
 - (NSString *)title { return _row.title; }
 - (NSString *)detail { return _row.detail; }
-- (NSString *)noun { return _row.noun; }
 - (BOOL)isHighlight { return [_row.api isEqualToString:@"poi_highlight"]; }
 - (BOOL)isDraft { return !_row.api.length; }
 - (NSString *)modeKey { return [@"segments.mode." stringByAppendingString:_row.api]; }
@@ -110,8 +109,8 @@ void POYOSegmentsRegisterSettings(void) {
     POYOAddBool(@"segments.square", NO, page, look, @"Square corners", nil).dependsOn = on;
 
     NSString *notice = @"After an automatic skip";
-    POYOAddBool(@"segments.notice", YES, page, notice, @"Offer to undo", @"Shows what was skipped. Tap it to go back.").dependsOn = on;
-    POYOAddNumber(@"segments.notice_seconds", POYOKindInt, 4, 1, 10, page, notice, @"Seconds to show it", nil).dependsOn = @"segments.notice";
+    POYOAddBool(@"segments.notice", YES, page, notice, @"Show skip message", @"Briefly shows what was skipped at the bottom of the screen.").dependsOn = on;
+    POYOAddNumber(@"segments.notice_seconds", POYOKindInt, 4, 1, 10, page, notice, @"Message duration in seconds", nil).dependsOn = @"segments.notice";
 
     NSString *general = @"General";
     POYOAddBool(@"segments.length_without", NO, page, general, @"Show length without segments", @"Added after the video length.").dependsOn = on;

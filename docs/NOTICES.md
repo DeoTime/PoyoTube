@@ -9,6 +9,10 @@
 
 References for the YouTube player methods in `Modules/PlayerNativeRetry.m` include [YouTubeHeader](https://github.com/PoomSmart/YouTubeHeader), [YTPlaybackFix](https://github.com/Mark02-2012/YTPlaybackFix/blob/main/Refresh.xm) by Mark02 for the retry responder, and [YTKACE](https://github.com/itzzace/ytkace/blob/main/Tweak/Features/Playback/PlaybackFixHooks.mm) for the media player callback. PoyoTube selects an action at runtime and manages its own retry and resume logic.
 
+## SponsorBlock messages
+
+The English [segment labels](https://gitlab.com/ReVanced/revanced-patches/-/blob/015fe10a23ea5b919a3fda6e7da2c176517ae75d/patches/src/main/resources/addresources/values/strings.xml) and [skip message design](https://gitlab.com/ReVanced/revanced-patches/-/blob/015fe10a23ea5b919a3fda6e7da2c176517ae75d/extensions/youtube/src/main/java/app/revanced/extension/youtube/sponsorblock/SegmentPlaybackController.java) are adapted from ReVanced Patches (GPLv3). PoyoTube uses a non-interactive UIKit view.
+
 ## IAmYouTube
 
 ```

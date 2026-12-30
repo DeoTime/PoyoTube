@@ -52,6 +52,7 @@ static NSArray<NSArray<NSString *> *> *hookTable(void) {
              @[@"Page contents in the log", @"YTInnerTubeCollectionViewController", @"addSectionsFromArray:"],
              @[@"Version override", @"YTVersionUtils", @"+appVersion"],
              @[@"Links", @"YTUIUtils", @"+openURL:"],
+             @[@"Playback errors in the log", @"YTSingleVideoController", @"failWithError:"],
              @[@"Keyboard: play and pause", @"YTPlayerViewController", @"pause"],
              @[@"Keyboard: full screen", @"YTMainAppVideoPlayerOverlayViewController", @"didPressToggleFullscreen"],
              @[@"Keyboard: captions", @"YTMainAppControlsOverlayView", @"closedCaptionsOrSubtitlesButton"]];

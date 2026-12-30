@@ -34,6 +34,7 @@ enum { kCFStringEncodingUTF8 = 0x08000100 };
 extern const CFAllocatorRef kCFAllocatorDefault; extern const CFBooleanRef kCFBooleanTrue, kCFBooleanFalse; extern const CFRunLoopMode kCFRunLoopDefaultMode, kCFRunLoopCommonModes;
 extern CFTypeRef CFRetain(CFTypeRef); extern void CFRelease(CFTypeRef); extern CFTypeID CFGetTypeID(CFTypeRef), CFStringGetTypeID(void); extern CFAbsoluteTime CFAbsoluteTimeGetCurrent(void); extern Boolean CFEqual(CFTypeRef, CFTypeRef);
 extern CFComparisonResult CFStringCompare(CFStringRef, CFStringRef, CFStringCompareFlags); extern CFIndex CFStringGetLength(CFStringRef), CFArrayGetCount(CFArrayRef), CFGetRetainCount(CFTypeRef);
+extern CFBundleRef CFBundleGetMainBundle(void); extern CFStringRef CFBundleGetIdentifier(CFBundleRef);
 extern CFRunLoopRef CFRunLoopGetMain(void); extern void CFRunLoopPerformBlock(CFRunLoopRef, CFTypeRef, void (^)(void)), CFRunLoopWakeUp(CFRunLoopRef);
 typedef void (*CFNotificationCallback)(CFNotificationCenterRef, void *, CFStringRef, const void *, CFDictionaryRef);
 typedef NS_ENUM(CFIndex, CFNotificationSuspensionBehavior) { CFNotificationSuspensionBehaviorDrop = 1, CFNotificationSuspensionBehaviorCoalesce, CFNotificationSuspensionBehaviorHold, CFNotificationSuspensionBehaviorDeliverImmediately };

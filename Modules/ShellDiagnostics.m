@@ -49,6 +49,10 @@ static NSArray<NSArray<NSString *> *> *hookTable(void) {
              @[@"Layout asked for (car, lists)", @"YTBrowseServiceImpl", @"innerTubeRequestForBrowseRequest:service:refresh:attestationResponseData:"],
              @[@"Old settings list", @"YTColdConfig", @"mainAppCoreClientEnableCairoSettings"],
              @[@"Gradient placeholders", @"YTGhostCardView", @"thumbnailView"],
+             @[@"Sign-in: app ID", @"SSOConfiguration", @"initWithClientID:supportedAccountServices:"],
+             @[@"Sign-in: source name", @"SSOClientLogin", @"+defaultSourceString"],
+             @[@"Sign-in: device details", @"GPCDeviceInfo", @"+bundleId"],
+             @[@"Sign-in: keychain", @"SSOKeychainHelper", @"+accessGroup"],
              @[@"TV sign-in prompt", @"MDXSeamlessSignIn", @"presentSeamlessSignInIfNeeded"],
              @[@"Feature flag values", @"YTColdConfigMainAppCoreClientImpl", @"initWithColdConfig:"],
              @[@"Page contents in the log", @"YTInnerTubeCollectionViewController", @"addSectionsFromArray:"],
@@ -122,9 +126,11 @@ static NSString *ownLogLines(NSDate *after) {
 }
 - (void)clear { gHiddenBefore = [NSDate date]; POYOClearPlaybackLog(); [self reload]; }
 - (void)reload {
-    NSString *head = [NSString stringWithFormat:@"PoyoTube %@\nYouTube %@\niPadOS %@\n\nPlayback errors\n%@\n\nHooks in this version of the app\n%@\n\nLog\n",
+    NSString *head = [NSString stringWithFormat:@"PoyoTube %@\nYouTube %@\niPadOS %@\nInstalled as %@\nReported as %@\n\nPlayback errors\n%@\n\nHooks in this version of the app\n%@\n\nLog\n",
         POYOShellVersion(), [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?",
-        UIDevice.currentDevice.systemVersion, POYOPlaybackLog(), [hookLines() componentsJoinedByString:@"\n"]];
+        UIDevice.currentDevice.systemVersion,
+        (__bridge NSString *)CFBundleGetIdentifier(CFBundleGetMainBundle()) ?: @"?", NSBundle.mainBundle.bundleIdentifier ?: @"?", // see Sideload.x
+        POYOPlaybackLog(), [hookLines() componentsJoinedByString:@"\n"]];
     _text.text = [head stringByAppendingString:@"Loading…"];
     __weak typeof(self) weakSelf = self;
     NSDate *after = gHiddenBefore;

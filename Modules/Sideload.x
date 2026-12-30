@@ -1,11 +1,14 @@
 // Re-signing with a personal Apple ID changes the app's team, so the keychain and shared-folder names built into the
 // app no longer belong to it and signing in fails. These hooks point it at the ones the new signature does own.
 // They are installed only when the app is not signed by its original team.
+// Signing tools also rename the bundle ID, and Google refuses to sign in to an app it does not know by name. A second set of hooks
+// goes in when the ID was changed, and reports the original one.
 #import <UIKit/UIKit.h>
 #import <Security/Security.h>
 #import <dlfcn.h>
+#import <objc/runtime.h>
 
-static NSString *const kOriginalTeam = @"EQHXZ8M8AV", *const kOriginalBundle = @"com.google.ios.youtube";
+static NSString *const kOriginalTeam = @"EQHXZ8M8AV", *const kOriginalBundle = @"com.google.ios.youtube", *const kOriginalName = @"YouTube";
 static NSString *gGroup;
 
 #pragma mark - The keychain group
@@ -43,7 +46,79 @@ static NSString *probedGroup(void) {
     return [group isKindOfClass:NSString.class] && group.length ? group : nil;
 }
 
-#pragma mark - Hooks
+#pragma mark - The bundle ID
+
+// NSBundle is hooked below and CoreFoundation is not, so this stays the ID the app is installed under.
+static NSString *installedBundle(void) { return (__bridge NSString *)CFBundleGetIdentifier(CFBundleGetMainBundle()); }
+
+// iPadOS turns away notification requests that name another app than the one that was signed. Everyone else is told the original ID,
+// system frameworks too: IAmYouTube and uYouEnhanced both found that Google refuses to sign in when only the app's own code is.
+static BOOL isNotificationCode(const void *address) {
+    Dl_info found;
+    if (!address || !dladdr(address, &found) || !found.dli_fname) return NO;
+    return [@[@"UserNotifications", @"PushKit"] containsObject:@(found.dli_fname).lastPathComponent];
+}
+
+// What the main bundle says instead, or nil to leave the answer alone. make_ipa.py changes the visible name, signing the ID.
+static NSString *originalValue(NSString *key) {
+    if ([key isEqualToString:@"CFBundleIdentifier"]) return kOriginalBundle;
+    return [key isEqualToString:@"CFBundleDisplayName"] ? kOriginalName : nil;
+}
+
+// Which methods to hook is known from IAmYouTube by PoomSmart, and that notifications need the installed ID from uYouEnhanced.
+// See docs/NOTICES.md.
+%group Renamed
+%hook NSBundle
+// The app looks up its own bundle by the ID it was told, and finds none of its resources without this.
++ (NSBundle *)bundleWithIdentifier:(NSString *)identifier {
+    return [identifier isEqualToString:kOriginalBundle] ? NSBundle.mainBundle : %orig;
+}
+// The return address has to be taken in the hook itself. The installed ID is not asked of %orig, which may come back through these hooks.
+- (NSString *)bundleIdentifier {
+    if (self != NSBundle.mainBundle) return %orig;
+    return isNotificationCode(__builtin_return_address(0)) ? installedBundle() : kOriginalBundle;
+}
+- (id)objectForInfoDictionaryKey:(NSString *)key {
+    NSString *original = self == NSBundle.mainBundle ? originalValue(key) : nil;
+    if (!original) return %orig;
+    if (!isNotificationCode(__builtin_return_address(0))) return original;
+    return original == kOriginalBundle ? installedBundle() : %orig;
+}
+- (NSDictionary *)infoDictionary {
+    NSDictionary *info = %orig;
+    if (!info || self != NSBundle.mainBundle || isNotificationCode(__builtin_return_address(0))) return info;
+    NSMutableDictionary *told = [info mutableCopy];
+    for (NSString *key in @[@"CFBundleIdentifier", @"CFBundleDisplayName"]) if (told[key]) told[key] = originalValue(key);
+    return told;
+}
+%end
+
+%hook YTVersionUtils // [21.51.1]
++ (NSString *)appID { return kOriginalBundle; }
+%end
+
+%hook GPCDeviceInfo // [21.51.1]
++ (NSString *)bundleId { return kOriginalBundle; }
+%end
+
+%hook SSOClientLogin // [unverified]
++ (NSString *)defaultSourceString { return kOriginalBundle; }
+%end
+
+%hook SSOConfiguration // [unverified]
+- (id)initWithClientID:(id)clientID supportedAccountServices:(id)services {
+    id made = %orig;
+    // Not setValue:forKey:, which stops the app if a version names this differently.
+    Ivar name = made ? class_getInstanceVariable(object_getClass(made), "_applicationIdentifier") : NULL;
+    const char *type = name ? ivar_getTypeEncoding(name) : NULL;
+    if (type && type[0] == '@') object_setIvarWithStrongDefault(made, name, kOriginalBundle);
+    else if (made) NSLog(@"[PoyoTube] Error: this version keeps the app ID for signing in somewhere else; signing in may fail.");
+    return made;
+}
+%end
+%end
+
+#pragma mark - The keychain and shared folders
 
 %group Resigned
 %hook SSOKeychainHelper // [21.51.1]
@@ -61,15 +136,6 @@ static NSString *probedGroup(void) {
 
 %hook GNPEncryptionConfiguration // [21.51.1]
 - (NSString *)keychainAccessGroup { return %orig ? gGroup : nil; }
-%end
-
-// The app identifies itself to its own servers by bundle ID, which signing tools rename.
-%hook YTVersionUtils // [21.51.1]
-+ (NSString *)appID { return kOriginalBundle; }
-%end
-
-%hook GPCDeviceInfo // [21.51.1]
-+ (NSString *)bundleId { return kOriginalBundle; }
 %end
 
 // Shared folders need an app group the new signature lacks. A private folder keeps the callers working.
@@ -99,6 +165,12 @@ static BOOL install(void) {
 
 %ctor {
     @autoreleasepool {
+        // Now, whether or not the keychain is open: the app's own code has not started and cannot have remembered the new ID yet. Later,
+        // other threads would be using NSBundle while it is being hooked.
+        NSString *installed = installedBundle();
+        if (installed && ![installed isEqualToString:kOriginalBundle]) {
+            %init(Renamed);
+        }
         if (install()) return;
         // The keychain is closed until the first unlock after a restart, and iPadOS may start apps before that.
         NSLog(@"[PoyoTube] Error: could not read this app's keychain group; signing in may fail. Trying again when the app opens.");

@@ -75,7 +75,8 @@ BOOL POYOBackupVisible(void) { return gBackup != nil; }
 
 // https://developers.google.com/youtube/terms/required-minimum-functionality (direct embed in WKWebView)
 void POYOPresentBackup(UIViewController *top, NSString *videoID, double position) {
-    NSString *bundle = NSBundle.mainBundle.bundleIdentifier.lowercaseString;
+    // The ID the app is installed under. NSBundle may name the original one instead, see Sideload.x.
+    NSString *bundle = ((__bridge NSString *)CFBundleGetIdentifier(CFBundleGetMainBundle())).lowercaseString;
     if (gBackup || !bundle.length || videoID.length != 11 || !poyo_recovery_video_id(videoID.UTF8String)) return;
     NSString *address = [NSString stringWithFormat:@"https://www.youtube.com/embed/%@?start=%.0f&autoplay=1&playsinline=1&controls=1",
         videoID, isfinite(position) && position > 0 ? floor(position) : 0];

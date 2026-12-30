@@ -13,7 +13,7 @@
 #include <time.h>
 #define CF_ENUM NS_ENUM
 #define CF_OPTIONS NS_OPTIONS
-#define CF_EXPORT OVL_EXTERN
+#define CF_EXPORT POYO_EXTERN
 #define CF_BRIDGED_TYPE(T) __attribute__((objc_bridge(T)))
 #define CF_CONSUMED __attribute__((cf_consumed))
 #define CF_RETURNS_RETAINED __attribute__((cf_returns_retained))

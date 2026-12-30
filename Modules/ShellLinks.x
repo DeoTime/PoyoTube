@@ -6,8 +6,9 @@
 #import <netinet/in.h>
 #import <objc/runtime.h>
 #import <YouTubeHeader/YTUIUtils.h>
-#import "OVLSettings.h"
-#import "OVLPlayer.h"
+#import "POYOSettings.h"
+#import "POYOPlayer.h"
+#import "ShellLog.h"
 
 #pragma mark - Rewriting
 
@@ -19,7 +20,7 @@ static BOOL hostIs(NSURL *url, NSString *domain) {
 
 // youtube.com/redirect?q=<target> becomes <target>, as long as that is an ordinary web address.
 static NSURL *skipRedirect(NSURL *url) {
-    if (![url isKindOfClass:NSURL.class] || !OVLBool(@"links_skip_redirect") || !isWeb(url) || !hostIs(url, @"youtube.com") || ![url.path isEqualToString:@"/redirect"]) return url;
+    if (![url isKindOfClass:NSURL.class] || !POYOBool(@"links_skip_redirect") || !isWeb(url) || !hostIs(url, @"youtube.com") || ![url.path isEqualToString:@"/redirect"]) return url;
     for (NSURLQueryItem *item in [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO].queryItems)
         if ([item.name isEqualToString:@"q"]) {
             NSURL *target = item.value.length ? [NSURL URLWithString:item.value] : nil;
@@ -32,13 +33,13 @@ static NSURL *cleanLink(NSURL *url) {
     if (!isWeb(url) || !(hostIs(url, @"youtube.com") || hostIs(url, @"youtu.be"))) return url;
     NSURLComponents *parts = [NSURLComponents componentsWithURL:url resolvingAgainstBaseURL:NO];
     BOOL changed = NO;
-    if (OVLBool(@"share_strip_tracking") && parts.percentEncodedQueryItems.count) {
+    if (POYOBool(@"share_strip_tracking") && parts.percentEncodedQueryItems.count) {
         NSMutableArray *kept = [NSMutableArray new];
         for (NSURLQueryItem *item in parts.percentEncodedQueryItems)
             if (![@[@"si", @"feature"] containsObject:item.name]) [kept addObject:item];
         if (kept.count != parts.percentEncodedQueryItems.count) { parts.percentEncodedQueryItems = kept.count ? kept : nil; changed = YES; }
     }
-    if (OVLBool(@"share_music_as_youtube") && [parts.host.lowercaseString isEqualToString:@"music.youtube.com"]) { parts.host = @"www.youtube.com"; changed = YES; }
+    if (POYOBool(@"share_music_as_youtube") && [parts.host.lowercaseString isEqualToString:@"music.youtube.com"]) { parts.host = @"www.youtube.com"; changed = YES; }
     return changed ? parts.URL ?: url : url;
 }
 
@@ -56,7 +57,7 @@ static NSString *cleanText(NSString *text) {
 }
 
 // Stands in front of an item source, whose link is only asked for once a destination is picked. Everything else goes to the original.
-@interface OVLShellCleanSource : NSObject <UIActivityItemSource>
+@interface POYOShellCleanSource : NSObject <UIActivityItemSource>
 @property (nonatomic, strong) id<UIActivityItemSource> source;
 @end
 
@@ -64,13 +65,13 @@ static id cleanItem(id item) {
     if ([item isKindOfClass:NSURL.class]) return cleanLink(item);
     if ([item isKindOfClass:NSString.class]) return cleanText(item);
     // UIActivityItemProvider is an operation that UIKit runs itself, so it cannot be wrapped.
-    if (![item conformsToProtocol:@protocol(UIActivityItemSource)] || [item isKindOfClass:NSOperation.class] || [item isKindOfClass:OVLShellCleanSource.class]) return item;
-    OVLShellCleanSource *front = [OVLShellCleanSource new];
+    if (![item conformsToProtocol:@protocol(UIActivityItemSource)] || [item isKindOfClass:NSOperation.class] || [item isKindOfClass:POYOShellCleanSource.class]) return item;
+    POYOShellCleanSource *front = [POYOShellCleanSource new];
     front.source = item;
     return front;
 }
 
-@implementation OVLShellCleanSource
+@implementation POYOShellCleanSource
 - (id)activityViewControllerPlaceholderItem:(UIActivityViewController *)sheet { return [self.source activityViewControllerPlaceholderItem:sheet]; }
 - (id)activityViewController:(UIActivityViewController *)sheet itemForActivityType:(UIActivityType)type {
     id item = [self.source activityViewController:sheet itemForActivityType:type];
@@ -87,7 +88,7 @@ static BOOL mustStayInApp(NSURL *url) { return !isWeb(url) || hostIs(url, @"acco
 
 static const void *kPageURL = &kPageURL;
 
-// [header]
+// [21.51.1] There it returns nothing, in [header] and older versions a BOOL. Passing the result on is right for both.
 %hook YTUIUtils
 + (BOOL)openURL:(NSURL *)url { return %orig(skipRedirect(url)); }
 %end
@@ -115,9 +116,9 @@ static const void *kPageURL = &kPageURL;
 %hook UIViewController
 - (void)presentViewController:(UIViewController *)shown animated:(BOOL)animated completion:(void (^)(void))completion {
     NSURL *url = [shown isKindOfClass:SFSafariViewController.class] ? objc_getAssociatedObject(shown, kPageURL) : nil;
-    if (!url || !OVLBool(@"links_external") || mustStayInApp(url)) { %orig; return; }
+    if (!url || !POYOBool(@"links_external") || mustStayInApp(url)) { %orig; return; }
     [UIApplication.sharedApplication openURL:url options:@{} completionHandler:^(BOOL opened) {
-        if (!opened) { NSLog(@"[Overlook] a link could not be opened in the browser"); %orig(shown, animated, completion); return; }
+        if (!opened) { POYOShellError(@"a link could not be opened in the browser"); %orig(shown, animated, completion); return; }
         if (completion) completion();
         SFSafariViewController *page = (SFSafariViewController *)shown; // lets the app tidy up as if the page had been closed
         if ([page.delegate respondsToSelector:@selector(safariViewControllerDidFinish:)]) [page.delegate safariViewControllerDidFinish:page];
@@ -130,7 +131,7 @@ static const void *kPageURL = &kPageURL;
 %hook UIActivityViewController
 - (id)initWithActivityItems:(NSArray *)items applicationActivities:(NSArray<UIActivity *> *)activities {
     NSMutableArray *clean = [NSMutableArray new];
-    BOOL active = OVLBool(@"share_strip_tracking") || OVLBool(@"share_music_as_youtube");
+    BOOL active = POYOBool(@"share_strip_tracking") || POYOBool(@"share_music_as_youtube");
     for (id item in items) [clean addObject:active ? cleanItem(item) : item];
     return %orig(clean, activities);
 }
@@ -166,14 +167,14 @@ static BOOL resolves(const char *name) {
 static BOOL historyBlocked(void) { return resolves("youtube.com") && !resolves("s.youtube.com"); }
 
 static void checkHistory(void) {
-    if (!OVLBool(@"history_check") || !historyBlocked() || !historyBlocked()) return; // twice, so one lost packet raises no alarm
+    if (!POYOBool(@"history_check") || !historyBlocked() || !historyBlocked()) return; // twice, so one lost packet raises no alarm
     dispatch_async(dispatch_get_main_queue(), ^{
         UIAlertController *note = [UIAlertController alertControllerWithTitle:@"YouTube cannot record what you watch"
             message:@"This network blocks s.youtube.com, the address YouTube reports watched videos to. Allow it in your DNS or ad blocker if you want to keep a history."
             preferredStyle:UIAlertControllerStyleAlert];
-        [note addAction:[UIAlertAction actionWithTitle:@"Do not check again" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { OVLSet(@"history_check", @NO); }]];
+        [note addAction:[UIAlertAction actionWithTitle:@"Do not check again" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { POYOSet(@"history_check", @NO); }]];
         [note addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
-        [OVLTopController() presentViewController:note animated:YES completion:nil];
+        [POYOTopController() presentViewController:note animated:YES completion:nil];
     });
 }
 
@@ -185,12 +186,12 @@ static void launched(void) {
 
 %ctor {
     @autoreleasepool {
-        NSString *page = OVLPageMisc;
-        OVLAddBool(@"links_external", YES, page, @"Links", @"Open links in your browser", @"Uses your default browser instead of a page inside YouTube. Google sign-in stays in the app.");
-        OVLAddBool(@"links_skip_redirect", YES, page, @"Links", @"Skip YouTube's redirect page", @"Links in descriptions go straight to their address.");
-        OVLAddBool(@"share_strip_tracking", YES, page, @"Sharing", @"Remove tracking from shared links", @"Drops the part of a shared or copied link that identifies you as the sender.");
-        OVLAddBool(@"share_music_as_youtube", NO, page, @"Sharing", @"Share music links as YouTube links", nil);
-        OVLAddBool(@"history_check", YES, page, @"Privacy", @"Warn if watch history is blocked", @"Looks up YouTube's history address once at launch.");
+        NSString *page = POYOPageMisc;
+        POYOAddBool(@"links_external", YES, page, @"Links", @"Open links in your browser", @"Uses your default browser instead of a page inside YouTube. Google sign-in stays in the app.");
+        POYOAddBool(@"links_skip_redirect", YES, page, @"Links", @"Skip YouTube's redirect page", @"Links in descriptions go straight to their address.");
+        POYOAddBool(@"share_strip_tracking", YES, page, @"Sharing", @"Remove tracking from shared links", @"Drops the part of a shared or copied link that identifies you as the sender.");
+        POYOAddBool(@"share_music_as_youtube", NO, page, @"Sharing", @"Share music links as YouTube links", nil);
+        POYOAddBool(@"history_check", YES, page, @"Privacy", @"Warn if watch history is blocked", @"Looks up YouTube's history address once at launch.");
         %init;
         Class board = NSClassFromString(@"_UIConcretePasteboard") ?: UIPasteboard.class; // [unverified] name
         %init(Pasteboard, UIPasteboard = board);

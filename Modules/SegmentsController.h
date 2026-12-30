@@ -3,9 +3,9 @@
 #import "SegmentsModel.h"
 NS_ASSUME_NONNULL_BEGIN
 
-@interface OVLSegments : NSObject
-@property (class, readonly) OVLSegments *shared;
-@property (nonatomic, readonly) NSArray<OVLVideoSegment *> *segments; // sorted, without categories that are off
+@interface POYOSegments : NSObject
+@property (class, readonly) POYOSegments *shared;
+@property (nonatomic, readonly) NSArray<POYOVideoSegment *> *segments; // sorted, without categories that are off
 @property (nonatomic, readonly) BOOL isActive;       // on, and a regular recorded video is playing
 @property (nonatomic, readonly) BOOL canSkipByKey;   // a skip or highlight button is on screen
 @property (nonatomic, readonly, nullable) NSString *lengthSuffix; // " (9:12)" for the duration label
@@ -18,7 +18,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)decorateBar:(UIView *)bar;
 @end
 
-void OVLSegmentsShowTools(void);                    // SegmentsTools.m
-UIViewController *OVLSegmentsToolsController(void); // SegmentsTools.m
-void OVLOpenPage(NSString *address);                // SegmentsTools.m
+void POYOSegmentsShowTools(void);                    // SegmentsTools.m
+UIViewController *POYOSegmentsToolsController(void); // SegmentsTools.m
+void POYOOpenPage(NSString *address);                // SegmentsTools.m
 NS_ASSUME_NONNULL_END

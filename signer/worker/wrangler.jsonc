@@ -1,0 +1,11 @@
+{
+  "name": "poyotube-install",
+  "main": "index.js",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "preview_urls": false,
+  // No logs of who asked for what.
+  "observability": { "enabled": false },
+  // From `npx wrangler vpc service create`, pointing at ADDRESS and port 8080 of signer.env.
+  "vpc_services": [{ "binding": "SIGNER", "service_id": "<YOUR_SERVICE_ID>", "remote": true }]
+}

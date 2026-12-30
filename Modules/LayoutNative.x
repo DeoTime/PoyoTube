@@ -1,60 +1,97 @@
 // Things the app draws or schedules itself, outside the server-driven lists.
 // Each hook is skipped by the runtime if its class or method is missing.
 #import "LayoutItem.h"
-#import <YouTubeHeader/ELMNodeController.h>
 #import <YouTubeHeader/ELMTextNode.h>
 #import <YouTubeHeader/YTICommand.h>
 #import <YouTubeHeader/YTIShowEngagementPanelEndpoint.h>
 #import <YouTubeHeader/YTReelModel.h>
 
 static NSString *const kVideoAds = @"layout.ads.video", *const kFullscreenAds = @"layout.ads.fullscreen", *const kPanelAds = @"layout.ads.panels",
-    *const kViews = @"layout.feed.viewCount", *const kAge = @"layout.feed.uploadTime";
+    *const kLivePreviews = @"layout.shorts.live", *const kViews = @"layout.feed.viewCount", *const kAge = @"layout.feed.uploadTime";
 
 #pragma mark Ads around playback
 
-// [unverified] method; the class is [header]. The player asks for ads only when the video is monetized.
+// [21.51.1] The player asks for ads only when the video is monetized.
 %hook YTIPlayerResponse
-- (BOOL)isMonetized { return OVLBool(kVideoAds) ? NO : %orig; }
+- (BOOL)isMonetized { return POYOBool(kVideoAds) ? NO : %orig; }
 %end
 
-// [unverified] These add the advertising profile to player requests.
+// [21.51.1] These add the advertising profile to requests. The two classes after them are their older names.
+%hook YTAdsInnerTubeContextDecoratorImpl
+- (void)decorateContext:(id)context serviceType:(NSInteger)type { if (!POYOBool(kVideoAds)) %orig; }
+%end
+%hook YTAccountScopedAdsInnerTubeContextDecoratorImpl
+- (void)decorateContext:(id)context serviceType:(NSInteger)type { if (!POYOBool(kVideoAds)) %orig; }
+%end
 %hook YTAdsInnerTubeContextDecorator
-- (void)decorateContext:(id)context { if (!OVLBool(kVideoAds)) %orig; }
+- (void)decorateContext:(id)context { if (!POYOBool(kVideoAds)) %orig; }
 %end
 %hook YTAccountScopedAdsInnerTubeContextDecorator
-- (void)decorateContext:(id)context { if (!OVLBool(kVideoAds)) %orig; }
+- (void)decorateContext:(id)context { if (!POYOBool(kVideoAds)) %orig; }
 %end
 
-// [unverified] method; the class is [header].
+// [21.51.1]
 %hook YTLocalPlaybackController
-- (id)createAdsPlaybackCoordinator { return OVLBool(kVideoAds) ? nil : %orig; }
+- (id)createAdsPlaybackCoordinator { return POYOBool(kVideoAds) ? nil : %orig; }
 %end
 
-static id withoutAd(id model) {
+@interface YTReelModel (POYOLayout) // [21.51.1]
+- (BOOL)isAdVideo;
+- (BOOL)isLivePreviewVideo;
+- (id)reelModel;
+- (id)nonVideoContentModel;
+- (id)elementRenderer; // of a YTReelNonVideoContentModel
+@end
+
+static BOOL isShortsAd(id model) {
     enum { kAdVideo = 3 };
-    if (!OVLBool(kVideoAds) || ![model respondsToSelector:@selector(videoType)]) return model; // videoType is [header]
-    return [(YTReelModel *)model videoType] == kAdVideo ? nil : model;
+    // An entry can be a page without a video, or a wrapper around one.
+    id page = [model respondsToSelector:@selector(nonVideoContentModel)] ? [model nonVideoContentModel] : nil;
+    if (!page) page = model;
+    if ([page respondsToSelector:@selector(elementRenderer)] && POYOElementIsAd([page elementRenderer])) return YES;
+    if (![model respondsToSelector:@selector(videoType)] && [model respondsToSelector:@selector(reelModel)]) model = [model reelModel];
+    if ([model respondsToSelector:@selector(isAdVideo)]) return [model isAdVideo];
+    return [model respondsToSelector:@selector(videoType)] && [(YTReelModel *)model videoType] == kAdVideo;
 }
-// [unverified] method; YTReelDataSource is [header], the older class is not.
+static BOOL isLivePreview(id model) {
+    if (![model respondsToSelector:@selector(isLivePreviewVideo)] && [model respondsToSelector:@selector(reelModel)]) model = [model reelModel];
+    return [model respondsToSelector:@selector(isLivePreviewVideo)] && [model isLivePreviewVideo];
+}
+static id withoutAd(id model) { return POYOBool(kVideoAds) && isShortsAd(model) ? nil : model; }
+
+// [21.51.1] contentModelsForEntries: turns a delivered batch into models. The methods for a single entry are from
+// older versions; where both exist, the batch has no ads left by the time it is looked at.
 %hook YTReelDataSource
+- (id)contentModelsForEntries:(id)entries {
+    NSArray *models = %orig;
+    BOOL noAds = POYOBool(kVideoAds), noPreviews = POYOBool(kLivePreviews);
+    if (!(noAds || noPreviews) || ![models isKindOfClass:NSArray.class]) return models;
+    NSMutableArray *kept = [models mutableCopy];
+    if (noAds) [kept removeObjectsAtIndexes:[kept indexesOfObjectsPassingTest:^BOOL(id model, NSUInteger i, BOOL *stop) { return isShortsAd(model); }]];
+    // A batch of nothing but previews is one that the user opened.
+    NSIndexSet *previews = noPreviews ? [kept indexesOfObjectsPassingTest:^BOOL(id model, NSUInteger i, BOOL *stop) { return isLivePreview(model); }] : nil;
+    if (previews.count && previews.count < kept.count) [kept removeObjectsAtIndexes:previews];
+    return kept.count < models.count ? kept : models;
+}
 - (id)makeContentModelForEntry:(id)entry { return withoutAd(%orig); }
 %end
 %hook YTReelInfinitePlaybackDataSource
 - (id)makeContentModelForEntry:(id)entry { return withoutAd(%orig); }
 %end
 
-// [unverified] method; the class is [header].
+// [21.51.1]
 %hook YTIShowFullscreenInterstitialCommand
-- (BOOL)shouldThrottleInterstitial { return OVLBool(kFullscreenAds) ? YES : %orig; }
+- (BOOL)shouldThrottleInterstitial { return POYOBool(kFullscreenAds) ? YES : %orig; }
 %end
 
-// [header] Panels that open by themselves during playback are requested through this accessor.
+// [21.51.1] Panels that open by themselves during playback are requested through this accessor.
 %hook YTICommand
 - (id)yt_showEngagementPanelEndpoint {
     YTIShowEngagementPanelEndpoint *panel = %orig;
-    if (!panel || !OVLBool(kPanelAds)) return panel;
+    if (!panel || !POYOBool(kPanelAds)) return panel;
     NSString *name = [panel respondsToSelector:@selector(panelIdentifier)] ? panel.panelIdentifier : nil;
-    NSString *tag = [panel respondsToSelector:@selector(identifier)] ? panel.identifier.tag : nil;
+    YTIEngagementPanelIdentifier *identifier = [panel respondsToSelector:@selector(identifier)] ? panel.identifier : nil;
+    NSString *tag = [identifier respondsToSelector:@selector(tag)] ? identifier.tag : nil;
     for (NSString *ad in @[@"PAproduct", @"jumpahead"]) if ([name containsString:ad] || [tag containsString:ad]) return nil;
     return panel;
 }
@@ -62,50 +99,66 @@ static id withoutAd(id model) {
 
 #pragma mark Premium offers and surveys
 
-// [unverified] Decides whether an offer may be shown now.
+// [21.51.1] for the second class; the first is its older name. Decides whether an offer may be shown now.
 %hook YTPromoThrottleController
-- (BOOL)canShowThrottledPromo { return OVLBool(@"layout.ads.premium") ? NO : %orig; }
-- (BOOL)canShowThrottledPromoWithFrequencyCap:(id)cap { return OVLBool(@"layout.ads.premium") ? NO : %orig; }
-- (BOOL)canShowThrottledPromoWithFrequencyCaps:(id)caps { return OVLBool(@"layout.ads.premium") ? NO : %orig; }
+- (BOOL)canShowThrottledPromo { return POYOBool(@"layout.ads.premium") ? NO : %orig; }
+- (BOOL)canShowThrottledPromoWithFrequencyCap:(id)cap { return POYOBool(@"layout.ads.premium") ? NO : %orig; }
+- (BOOL)canShowThrottledPromoWithFrequencyCaps:(id)caps { return POYOBool(@"layout.ads.premium") ? NO : %orig; }
 %end
 %hook YTPromoThrottleControllerImpl
-- (BOOL)canShowThrottledPromo { return OVLBool(@"layout.ads.premium") ? NO : %orig; }
-- (BOOL)canShowThrottledPromoWithFrequencyCap:(id)cap { return OVLBool(@"layout.ads.premium") ? NO : %orig; }
-- (BOOL)canShowThrottledPromoWithFrequencyCaps:(id)caps { return OVLBool(@"layout.ads.premium") ? NO : %orig; }
+- (BOOL)canShowThrottledPromo { return POYOBool(@"layout.ads.premium") ? NO : %orig; }
+- (BOOL)canShowThrottledPromoWithFrequencyCap:(id)cap { return POYOBool(@"layout.ads.premium") ? NO : %orig; }
+- (BOOL)canShowThrottledPromoWithFrequencyCaps:(id)caps { return POYOBool(@"layout.ads.premium") ? NO : %orig; }
 %end
 
-// [unverified]
+// [21.51.1]
 %hook YTSurveyController
-- (void)showSurveyWithRenderer:(id)renderer surveyParentResponder:(id)responder { if (!OVLBool(@"layout.feed.surveys")) %orig; }
+- (void)showSurveyWithRenderer:(id)renderer surveyParentResponder:(id)responder { if (!POYOBool(@"layout.feed.surveys")) %orig; }
 %end
 
 #pragma mark Over the video
 
-// [unverified] method; the first class is [header].
+// [21.51.1] The notice as the app draws it itself, over previews in lists and over the mini player. The main player
+// receives it as a template, which LayoutRules.x removes. The method on the main player is from older versions.
+%hook YTPaidContentViewController
+- (void)showPaidContentRenderer:(id)renderer { if (!POYOBool(@"layout.ads.paidLabel")) %orig; }
+%end
+%hook YTWatchFloatingMiniplayerViewController
+- (void)showPaidContentRenderer:(id)renderer { if (!POYOBool(@"layout.ads.paidLabel")) %orig; }
+%end
 %hook YTMainAppVideoPlayerOverlayViewController
-- (void)setPaidContentWithPlayerData:(id)data { if (!OVLBool(@"layout.ads.paidLabel")) %orig; }
+- (void)setPaidContentWithPlayerData:(id)data { if (!POYOBool(@"layout.ads.paidLabel")) %orig; }
 %end
 %hook YTInlineMutedPlaybackPlayerOverlayViewController
-- (void)setPaidContentWithPlayerData:(id)data { if (!OVLBool(@"layout.ads.paidLabel")) %orig; }
+- (void)setPaidContentWithPlayerData:(id)data { if (!POYOBool(@"layout.ads.paidLabel")) %orig; }
 %end
 
-// [header] class; the method is UIView's.
+// [21.51.1] class; the method is UIView's.
 %hook YTFullscreenEngagementActionBarButtonView
 - (void)didMoveToWindow {
     %orig;
-    if (((UIView *)self).window && OVLBool(@"layout.player.quickActions")) ((UIView *)self).hidden = YES;
+    if (((UIView *)self).window && POYOBool(@"layout.player.quickActions")) ((UIView *)self).hidden = YES;
 }
 %end
 
 #pragma mark Lists
 
-// [unverified] Installs the row of filter chips under the navigation bar.
+// The channels in Subscriptions can be put in the same place as the chips, and have a switch of their own.
+static BOOL isChannelStrip(UIView *view) {
+    Class strip = NSClassFromString(@"YTChannelListSubMenuView"); // [21.51.1]
+    if (!strip || ![view isKindOfClass:UIView.class]) return NO;
+    if ([view isKindOfClass:strip]) return YES;
+    for (UIView *inner in view.subviews) if ([inner isKindOfClass:strip]) return YES;
+    return NO;
+}
+
+// [21.51.1] Installs the row of filter chips under the navigation bar.
 %hook YTHeaderContentComboView
 - (void)enableSubheaderBarWithView:(id)view {
     UIResponder *r = (UIResponder *)self;
     while (r && ![r isKindOfClass:UIViewController.class]) r = r.nextResponder;
-    OVLSurface s = OVLSurfaceOfController((UIViewController *)r, NULL) ?: OVLCurrentSurface();
-    BOOL hide = (s & (OVLSurfaceHome | OVLSurfaceSubscriptions)) ? OVLBool(@"layout.chips.feed") : s == OVLSurfaceSearch && OVLBool(@"layout.chips.search");
+    POYOSurface s = POYOSurfaceOfController((UIViewController *)r, NULL) ?: POYOCurrentSurface();
+    BOOL hide = isChannelStrip(view) ? POYOBool(@"layout.feed.subscribedChannels") : (s & (POYOSurfaceHome | POYOSurfaceSubscriptions)) ? POYOBool(@"layout.chips.feed") : s == POYOSurfaceSearch && POYOBool(@"layout.chips.search");
     if (!hide) %orig;
 }
 %end
@@ -119,26 +172,31 @@ static NSAttributedString *shortenedByline(NSAttributedString *line) {
     NSRange second = [s rangeOfString:dot options:0 range:NSMakeRange(from, s.length - from)];
     if (second.location == NSNotFound || [s rangeOfString:dot options:NSBackwardsSearch].location != second.location) return line;
     NSMutableAttributedString *out = [line mutableCopy];
-    if (OVLBool(kAge)) [out deleteCharactersInRange:NSMakeRange(second.location, s.length - second.location)];
-    if (OVLBool(kViews)) [out deleteCharactersInRange:NSMakeRange(first.location, second.location - first.location)];
+    if (POYOBool(kAge)) [out deleteCharactersInRange:NSMakeRange(second.location, s.length - second.location)];
+    if (POYOBool(kViews)) [out deleteCharactersInRange:NSMakeRange(first.location, second.location - first.location)];
     return out;
 }
 
 static BOOL isInVideoRow(ELMTextNode *node) {
-    id controller = [node respondsToSelector:@selector(controller)] ? [node controller] : nil;
-    ELMComponent *c = [controller respondsToSelector:@selector(owningComponent)] ? [controller owningComponent] : nil;
-    for (int depth = 0; c && depth < 24; depth++) {
-        NSString *uri = [c respondsToSelector:@selector(templateURI)] ? c.templateURI : nil;
-        for (NSString *name in OVLVideoRowNames()) if ([uri containsString:name]) return YES;
-        c = [c respondsToSelector:@selector(owningComponent)] ? c.owningComponent : nil;
-    }
+    NSString *path = POYOTemplatePath([node respondsToSelector:@selector(controller)] ? [node controller] : nil);
+    for (NSString *name in POYOVideoRowNames()) if ([path containsString:name]) return YES;
     return NO;
 }
 
-// [header]
+// A text can be stored without the setter, or before the node has a controller that tells where it is. Handing it to
+// the setter again shortens it there; a line that is short already does not change any more.
+static void recheckByline(ELMTextNode *node) {
+    if (!POYOBool(kViews) && !POYOBool(kAge)) return;
+    NSAttributedString *text = node.attributedText;
+    if (text.length && shortenedByline(text) != text && isInVideoRow(node)) node.attributedText = text;
+}
+
+// [21.51.1] The setter is inherited from ASTextNode.
 %hook ELMTextNode
+- (void)updateAttributedText { %orig; recheckByline((ELMTextNode *)self); }
+- (void)controllerDidApplyProperties { %orig; recheckByline((ELMTextNode *)self); }
 - (void)setAttributedText:(NSAttributedString *)text {
-    if (text.length && (OVLBool(kViews) || OVLBool(kAge)) && [text.string containsString:@" \u00B7 "] && isInVideoRow((ELMTextNode *)self)) {
+    if (text.length && (POYOBool(kViews) || POYOBool(kAge)) && [text.string containsString:@" \u00B7 "] && isInVideoRow((ELMTextNode *)self)) {
         NSAttributedString *shorter = shortenedByline(text);
         %orig(shorter);
         return;
@@ -148,11 +206,11 @@ static BOOL isInVideoRow(ELMTextNode *node) {
 %end
 
 %ctor {
-    OVLAddBool(kVideoAds, YES, OVLPageAds, @"Ads", @"No ads in videos", @"Ads before and during videos, and ads between Shorts. Takes effect with the next video.");
-    OVLAddBool(kFullscreenAds, YES, OVLPageAds, @"Ads", @"No full-screen offers", @"Offers that cover the whole app, usually at launch.");
-    OVLAddBool(kPanelAds, YES, OVLPageAds, @"Ads", @"No shopping or Premium pop-ups", @"Shopping and Premium panels that open during playback.");
+    POYOAddBool(kVideoAds, YES, POYOPageAds, @"Ads", @"No ads in videos", @"Ads before and during videos, and ads between Shorts. Takes effect with the next video.");
+    POYOAddBool(kFullscreenAds, YES, POYOPageAds, @"Ads", @"No full-screen offers", @"Offers that cover the whole app, usually at launch.");
+    POYOAddBool(kPanelAds, YES, POYOPageAds, @"Ads", @"No shopping or Premium pop-ups", @"Shopping and Premium panels that open during playback.");
     NSString *note = @"The line under video titles in lists. Lines with an unusual layout are left as they are.";
-    OVLAddBool(kViews, NO, OVLPageFeed, @"Entries", @"Remove number of views", note);
-    OVLAddBool(kAge, NO, OVLPageFeed, @"Entries", @"Remove upload date", note);
+    POYOAddBool(kViews, NO, POYOPageFeed, @"Entries", @"Remove number of views", note);
+    POYOAddBool(kAge, NO, POYOPageFeed, @"Entries", @"Remove upload date", note);
     %init;
 }

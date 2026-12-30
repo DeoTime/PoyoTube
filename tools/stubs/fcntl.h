@@ -5,4 +5,4 @@
 #define O_RDWR 2
 #define O_CREAT 0x200
 #define O_TRUNC 0x400
-OVL_EXTERN int open(const char *, int, ...), fcntl(int, int, ...);
+POYO_EXTERN int open(const char *, int, ...), fcntl(int, int, ...);

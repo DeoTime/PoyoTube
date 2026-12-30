@@ -10,9 +10,9 @@
 #import <YouTubeHeader/YTReelWatchLikesController.h>
 #import <YouTubeHeader/YTRollingNumberNode.h>
 #import "DislikesAPI.h"
-#import "OVLFilter.h"
-#import "OVLPlayer.h"
-#import "OVLSettings.h"
+#import "POYOFilter.h"
+#import "POYOPlayer.h"
+#import "POYOSettings.h"
 
 static NSString *const kOn = @"dislikes.enabled", *const kShorts = @"dislikes.shorts", *const kPercent = @"dislikes.percent",
     *const kCompact = @"dislikes.compact", *const kEstimate = @"dislikes.estimate_likes";
@@ -22,112 +22,114 @@ static NSString *const kOn = @"dislikes.enabled", *const kShorts = @"dislikes.sh
 static NSString *shortCount(int64_t n) {
     NSLocale *locale = NSLocale.currentLocale;
     char text[48];
-    ovl_format_count(n, locale.localeIdentifier.UTF8String ?: "en", locale.decimalSeparator.UTF8String ?: ".", text, sizeof text);
+    poyo_format_count(n, locale.localeIdentifier.UTF8String ?: "en", locale.decimalSeparator.UTF8String ?: ".", text, sizeof text);
     return @(text);
 }
-static NSString *dislikeText(const ovl_votes *v) {
-    if (!OVLBool(kPercent)) return shortCount(v->dislikes);
+static NSString *dislikeText(const poyo_votes *v) {
+    if (!POYOBool(kPercent)) return shortCount(v->dislikes);
     static NSNumberFormatter *whole, *fine; static dispatch_once_t once;
     dispatch_once(&once, ^{
         whole = [NSNumberFormatter new]; whole.numberStyle = NSNumberFormatterPercentStyle; whole.maximumFractionDigits = 0;
         fine = [NSNumberFormatter new]; fine.numberStyle = NSNumberFormatterPercentStyle; fine.maximumFractionDigits = 1;
     });
-    double share = ovl_dislike_share(v);
+    double share = poyo_dislike_share(v);
     return [share >= 0.01 ? whole : fine stringFromNumber:@(share)] ?: @"";
 }
 
 #pragma mark - Places that show a count
 
-typedef NS_ENUM(NSInteger, OVLRole) { OVLRoleUnknown, OVLRoleOther, OVLRoleLike, OVLRoleShortsLike, OVLRoleDislike, OVLRoleShortsDislike };
+typedef NS_ENUM(NSInteger, POYORole) { POYORoleUnknown, POYORoleOther, POYORoleLike, POYORoleShortsLike, POYORoleDislike, POYORoleShortsDislike };
 
 // One text that belongs to a like or dislike button. Written on the main thread, read on any.
-@interface OVLCountSpot : NSObject
-@property (atomic) OVLRole role;
+@interface POYOCountSpot : NSObject
+@property (atomic) POYORole role;
 @property (atomic, copy) NSString *video;
 @property (atomic, copy) NSString *shown; // what this module produced last
 @property (atomic, copy) id original;     // the app's own NSString or NSAttributedString
 @property (atomic) BOOL queued, labelled; // labelled: the VoiceOver text is ours
 @end
-@implementation OVLCountSpot
-- (NSString *)likesFor:(NSString *)text votes:(const ovl_votes *)v {
+@implementation POYOCountSpot
+- (NSString *)likesFor:(NSString *)text votes:(const poyo_votes *)v {
     // Without a number the label is just the word "Like": the uploader hides the count.
-    if (!OVLBool(kEstimate) || [text rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet].location != NSNotFound) return text;
-    int64_t likes = ovl_estimated_likes(v);
+    if (!POYOBool(kEstimate) || [text rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet].location != NSNotFound) return text;
+    int64_t likes = poyo_estimated_likes(v);
     return likes > 0 ? shortCount(likes) : text;
 }
 - (NSString *)textFor:(NSString *)text {
-    OVLRole role = self.role;
-    ovl_votes v;
-    if (role < OVLRoleLike || !OVLBool(kOn) || ![OVLDislikes cached:self.video into:&v]) return text;
-    BOOL isShort = role == OVLRoleShortsLike || role == OVLRoleShortsDislike;
-    if (isShort && !OVLBool(kShorts)) return text;
-    if (role == OVLRoleDislike || role == OVLRoleShortsDislike) return dislikeText(&v);
+    POYORole role = self.role;
+    poyo_votes v;
+    if (role < POYORoleLike || !POYOBool(kOn) || ![POYODislikes cached:self.video into:&v]) return text;
+    BOOL isShort = role == POYORoleShortsLike || role == POYORoleShortsDislike;
+    if (isShort && !POYOBool(kShorts)) return text;
+    if (role == POYORoleDislike || role == POYORoleShortsDislike) return dislikeText(&v);
     text = [self likesFor:text votes:&v];
-    return isShort ? text : [NSString stringWithFormat:OVLBool(kCompact) ? @"%@ · %@" : @"%@  |  %@", text, dislikeText(&v)];
+    return isShort ? text : [NSString stringWithFormat:POYOBool(kCompact) ? @"%@ · %@" : @"%@  |  %@", text, dislikeText(&v)];
 }
 @end
 
 static const void *kSpot = &kSpot, *kModel = &kModel, *kTitle = &kTitle, *kCount = &kCount;
 static NSHashTable *spots; // nodes with a like or dislike role, main thread only
 
-static OVLCountSpot *spotOf(id node, BOOL create) {
-    OVLCountSpot *s = objc_getAssociatedObject(node, kSpot);
+static POYOCountSpot *spotOf(id node, BOOL create) {
+    POYOCountSpot *s = objc_getAssociatedObject(node, kSpot);
     if (!s && create) {
-        s = [OVLCountSpot new];
+        s = [POYOCountSpot new];
         objc_setAssociatedObject(node, kSpot, s, OBJC_ASSOCIATION_RETAIN);
     }
     return s;
 }
 
-static OVLRole roleNamed(NSString *name) {
-    if (!name.length) return OVLRoleUnknown;
-    if ([name containsString:@"comment"]) return OVLRoleOther;
+static POYORole roleNamed(NSString *name) {
+    if (!name.length) return POYORoleUnknown;
+    if ([name containsString:@"comment"]) return POYORoleOther;
     // Component names as served by the app's backend; the "id.video" ones are [unverified].
     static NSArray<NSArray *> *table; static dispatch_once_t once;
     dispatch_once(&once, ^{
-        table = @[@[@"shorts_dislike_button", @(OVLRoleShortsDislike)], @[@"reel_dislike_button", @(OVLRoleShortsDislike)],
-                  @[@"shorts_like_button", @(OVLRoleShortsLike)], @[@"reel_like_button", @(OVLRoleShortsLike)],
-                  @[@"id.video.dislike.button", @(OVLRoleDislike)], @[@"id.video.like.button", @(OVLRoleLike)],
-                  @[@"segmented_like_dislike_button", @(OVLRoleLike)]];
+        table = @[@[@"shorts_dislike_button", @(POYORoleShortsDislike)], @[@"reel_dislike_button", @(POYORoleShortsDislike)],
+                  @[@"shorts_like_button", @(POYORoleShortsLike)], @[@"reel_like_button", @(POYORoleShortsLike)],
+                  @[@"id.video.dislike.button", @(POYORoleDislike)], @[@"id.video.like.button", @(POYORoleLike)],
+                  @[@"segmented_like_dislike_button", @(POYORoleLike)]];
     });
     for (NSArray *row in table) if ([name containsString:row[0]]) return [row[1] integerValue];
-    return OVLRoleUnknown;
+    return POYORoleUnknown;
 }
 static id call(id target, NSString *name) {
     SEL sel = NSSelectorFromString(name);
     return [target respondsToSelector:sel] ? ((id (*)(id, SEL))objc_msgSend)(target, sel) : nil;
 }
 // Looks at the node and everything around it. The nearest button decides, but a comment anywhere above rules it out.
-static OVLRole findRole(id node) {
-    OVLRole found = OVLRoleUnknown;
+static POYORole findRole(id node) {
+    POYORole found = POYORoleUnknown;
     int depth = 0;
-    for (id n = node; n && depth < 24; n = call(n, @"yogaParent") ?: call(n, @"supernode"), depth++) { // [header]
-        id identifier = call(n, @"accessibilityIdentifier"), template = call(call(call(n, @"controller"), @"owningComponent"), @"templateURI"); // [header]
+    for (id n = node; n && depth < 24; n = call(n, @"yogaParent") ?: call(n, @"supernode"), depth++) { // [21.51.1]
+        id identifier = call(n, @"accessibilityIdentifier"), template = call(call(call(n, @"controller"), @"owningComponent"), @"templateURI"); // [21.51.1]
         for (id name in @[identifier ?: @"", template ?: @""]) {
-            OVLRole r = [name isKindOfClass:NSString.class] ? roleNamed(name) : OVLRoleUnknown;
-            if (r == OVLRoleOther) return r;
+            POYORole r = [name isKindOfClass:NSString.class] ? roleNamed(name) : POYORoleUnknown;
+            if (r == POYORoleOther) return r;
             if (!found) found = r;
         }
     }
     return found;
 }
 
-static NSString *videoFor(id node, OVLRole role) {
-    if (role != OVLRoleShortsLike && role != OVLRoleShortsDislike) return OVLPlayer.shared.isShort ? nil : OVLPlayer.shared.videoID;
+static NSString *videoFor(id node, POYORole role) {
+    if (role != POYORoleShortsLike && role != POYORoleShortsDislike) return POYOPlayer.shared.isShort ? nil : POYOPlayer.shared.videoID;
     // Neighbouring Shorts are laid out ahead of time, so ask the page that holds this button.
     Class page = NSClassFromString(@"YTReelPlayerViewController");
-    for (UIResponder *r = call(node, @"closestViewController"); r && page; r = r.nextResponder) // [header]
+    for (UIResponder *r = call(node, @"closestViewController"); r && page; r = r.nextResponder) // [21.51.1]
         if ([r isKindOfClass:page]) {
-            NSString *video = call(r, @"videoId"); // [header]
+            NSString *video = call(r, @"videoId"); // [21.51.1]
             if ([video isKindOfClass:NSString.class] && video.length) return video;
         }
-    return OVLPlayer.shared.isShort ? OVLPlayer.shared.videoID : nil;
+    return POYOPlayer.shared.isShort ? POYOPlayer.shared.videoID : nil;
 }
 
 static BOOL isRolling(id node) { Class c = NSClassFromString(@"YTRollingNumberNode"); return c && [node isKindOfClass:c]; }
 static YTRollingNumberView *numberViewOf(id node) {
     Class c = NSClassFromString(@"YTRollingNumberView");
     if (!c || ![node respondsToSelector:@selector(isNodeLoaded)] || ![node isNodeLoaded]) return nil;
+    id known = call(node, @"rollingNumberView"); // [21.51.1] Older nodes only have it among their subviews.
+    if ([known isKindOfClass:c]) return known;
     NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:[node view]];
     for (NSUInteger i = 0; i < queue.count && i < 16; i++) {
         if ([queue[i] isKindOfClass:c]) return (YTRollingNumberView *)queue[i];
@@ -149,11 +151,11 @@ static void renumber(id node, YTRollingNumberView *view, NSString *text) {
 }
 
 // Two bare numbers would be meaningless when read aloud.
-static void describe(id node, OVLCountSpot *s, NSString *plain) {
-    ovl_votes v;
-    if (s.shown && s.role != OVLRoleShortsLike && [OVLDislikes cached:s.video into:&v]) {
+static void describe(id node, POYOCountSpot *s, NSString *plain) {
+    poyo_votes v;
+    if (s.shown && s.role != POYORoleShortsLike && [POYODislikes cached:s.video into:&v]) {
         NSString *spoken = [dislikeText(&v) stringByAppendingString:@" dislikes"];
-        [node setAccessibilityLabel:s.role == OVLRoleLike ? [NSString stringWithFormat:@"%@, %@", [s likesFor:plain votes:&v], spoken] : spoken];
+        [node setAccessibilityLabel:s.role == POYORoleLike ? [NSString stringWithFormat:@"%@, %@", [s likesFor:plain votes:&v], spoken] : spoken];
         s.labelled = YES;
     } else if (s.labelled) {
         [node setAccessibilityLabel:isRolling(node) ? nil : plain];
@@ -163,15 +165,15 @@ static void describe(id node, OVLCountSpot *s, NSString *plain) {
 
 // Finds out what the node is, then brings its text up to date. Main thread.
 static void refresh(id node) {
-    OVLCountSpot *s = spotOf(node, NO);
+    POYOCountSpot *s = spotOf(node, NO);
     if (!s || !s.original) return;
-    if (s.role == OVLRoleUnknown) {
+    if (s.role == POYORoleUnknown) {
         s.role = findRole(node);
-        if (s.role >= OVLRoleLike) [spots addObject:node];
+        if (s.role >= POYORoleLike) [spots addObject:node];
     }
-    if (s.role < OVLRoleLike) return;
+    if (s.role < POYORoleLike) return;
     s.video = videoFor(node, s.role);
-    if (OVLBool(kOn) && s.video && (OVLBool(kShorts) || !OVLPlayer.shared.isShort)) [OVLDislikes want:s.video];
+    if (POYOBool(kOn) && s.video && (POYOBool(kShorts) || !POYOPlayer.shared.isShort)) [POYODislikes want:s.video];
 
     // Handing back the original lets the setter hook below compose the text again.
     id original = s.original;
@@ -182,6 +184,8 @@ static void refresh(id node) {
         YTRollingNumberView *view = numberViewOf(node);
         if (!view) return;
         renumber(node, view, original);
+        SEL forget = NSSelectorFromString(@"invalidateCachedCalculatedSize"); // [21.51.1] the node keeps the width of the old text
+        if ([node respondsToSelector:forget]) ((void (*)(id, SEL))objc_msgSend)(node, forget);
         if ([node respondsToSelector:@selector(relayoutNode)]) [node relayoutNode];
     } else {
         [(ELMTextNode *)node setAttributedText:original];
@@ -189,7 +193,7 @@ static void refresh(id node) {
     }
     describe(node, s, plain);
 }
-static void refreshSoon(id node, OVLCountSpot *s) {
+static void refreshSoon(id node, POYOCountSpot *s) {
     if (s.queued) return;
     s.queued = YES;
     __weak id weak = node;
@@ -200,17 +204,17 @@ static void refreshSoon(id node, OVLCountSpot *s) {
 #pragma mark - Text nodes
 
 static BOOL mayBeCount(NSAttributedString *text) {
-    if (!text.length || text.length > 24 || !(OVLCurrentSurface() & (OVLSurfaceWatch | OVLSurfaceShorts))) return NO;
+    if (!text.length || text.length > 24 || !(POYOCurrentSurface() & (POYOSurfaceWatch | POYOSurfaceShorts))) return NO;
     return [text.string rangeOfString:@"\uFFFC"].location == NSNotFound; // no embedded images
 }
 
-// [header]
+// [21.51.1] setAttributedText: is inherited from ASTextNode.
 %hook ELMTextNode
 - (void)setAttributedText:(NSAttributedString *)text {
-    OVLCountSpot *s = spotOf(self, NO);
+    POYOCountSpot *s = spotOf(self, NO);
     if (s.shown && [text.string isEqualToString:s.shown]) { %orig; return; } // our own text coming back
-    if (!OVLBool(kOn) && !s.shown) { %orig; return; }
-    if (!mayBeCount(text) && s.role < OVLRoleLike) { %orig; return; }
+    if (!POYOBool(kOn) && !s.shown) { %orig; return; }
+    if (!mayBeCount(text) && s.role < POYORoleLike) { %orig; return; }
     if (!s) s = spotOf(self, YES);
     s.original = text;
     NSString *plain = text.string ?: @"", *composed = plain.length ? [s textFor:plain] : plain;
@@ -222,13 +226,13 @@ static BOOL mayBeCount(NSAttributedString *text) {
         NSAttributedString *styled = [[NSAttributedString alloc] initWithString:composed attributes:[text attributesAtIndex:0 effectiveRange:NULL]];
         %orig(styled);
     }
-    if (s.role != OVLRoleOther) refreshSoon(self, s);
+    if (s.role != POYORoleOther) refreshSoon(self, s);
 }
 - (void)updateAttributedText {
     %orig;
     NSAttributedString *text = self.attributedText;
-    if (!OVLBool(kOn) || !mayBeCount(text)) return;
-    OVLCountSpot *s = spotOf(self, NO);
+    if (!POYOBool(kOn) || !mayBeCount(text)) return;
+    POYOCountSpot *s = spotOf(self, NO);
     NSString *seen = s.shown ?: [(NSAttributedString *)s.original string];
     if (![text.string isEqualToString:seen]) self.attributedText = text; // it was stored without the setter
 }
@@ -239,24 +243,30 @@ static BOOL mayBeCount(NSAttributedString *text) {
 static NSString *rolled(YTRollingNumberView *view, NSString *text) {
     id node = currentNode;
     if (!node && NSThread.isMainThread)
-        for (UIView *v = view.superview; v && !node; v = v.superview) { // [header] the view behind a node knows it
+        for (UIView *v = view.superview; v && !node; v = v.superview) { // [21.51.1] the view behind a node knows it
             id n = call(v, @"keepalive_node");
             if (isRolling(n)) node = n;
         }
     if (!node || ![text isKindOfClass:NSString.class] || !text.length) return text;
-    OVLCountSpot *s = spotOf(node, NO);
+    POYOCountSpot *s = spotOf(node, NO);
     if (s.shown && [text isEqualToString:s.shown]) return text;
-    if (!OVLBool(kOn) && !s.shown) return text;
+    if (!POYOBool(kOn) && !s.shown) return text;
     if (!s) s = spotOf(node, YES);
     s.original = text;
     NSString *composed = [s textFor:text];
     s.shown = [composed isEqualToString:text] ? nil : composed;
-    if (s.role != OVLRoleOther) refreshSoon(node, s);
+    if (s.role != POYORoleOther) refreshSoon(node, s);
     return composed;
 }
 
-// [header]
+// [21.51.1]
 %hook YTRollingNumberNode
+- (void)prepareInitialRollingNumberView {
+    id outer = currentNode;
+    currentNode = self;
+    %orig;
+    currentNode = outer;
+}
 - (void)updateRollingNumberView {
     id outer = currentNode;
     currentNode = self;
@@ -270,17 +280,27 @@ static NSString *rolled(YTRollingNumberView *view, NSString *text) {
     currentNode = outer;
 }
 %end
+// Three forms of the same method. If one calls another, the inner one recognises the finished text and leaves it alone.
 %hook YTRollingNumberView
-// [header] Two generations of the same method.
+// [header] Before 19.14.
 - (void)setUpdatedCount:(NSString *)count updatedCountNumber:(NSNumber *)number font:(UIFont *)font color:(UIColor *)color skipAnimation:(BOOL)skip {
     %orig(rolled((YTRollingNumberView *)self, count), number, font, color, skip);
 }
+// [21.51.1]
 - (void)setUpdatedCount:(NSString *)count updatedCountNumber:(NSNumber *)number font:(UIFont *)font fontAttributes:(id)attributes color:(UIColor *)color skipAnimation:(BOOL)skip {
     %orig(rolled((YTRollingNumberView *)self, count), number, font, attributes, color, skip);
+}
+// [21.51.1] The digits of a changed text do not line up with those of the old number, so it appears without rolling.
+- (void)setUpdatedCount:(NSString *)count updatedCountNumber:(NSNumber *)number rollFromCount:(NSString *)from rollFromCountNumber:(NSNumber *)fromNumber font:(UIFont *)font fontAttributes:(id)attributes color:(UIColor *)color skipAnimation:(BOOL)skip {
+    NSString *shown = rolled((YTRollingNumberView *)self, count);
+    %orig(shown, number, from, fromNumber, font, attributes, color, skip || shown != count);
 }
 %end
 
 #pragma mark - Shorts with native buttons
+
+// Older versions only. In 21.51.1 this controller has no buttons and the method below is gone: Shorts buttons are built from
+// elements there, which the text nodes above cover.
 
 static NSHashTable *reelButtons; // main thread only
 
@@ -290,10 +310,10 @@ static void labelReel(YTReelWatchLikesController *c) {
     UIButton *button = (UIButton *)c.dislikeButton;
     if (![button isKindOfClass:UIButton.class]) return;
     NSString *before = objc_getAssociatedObject(button, kTitle);
-    ovl_votes v;
-    if (OVLBool(kOn) && OVLBool(kShorts)) {
-        [OVLDislikes want:model.videoID];
-        if ([OVLDislikes cached:model.videoID into:&v]) {
+    poyo_votes v;
+    if (POYOBool(kOn) && POYOBool(kShorts)) {
+        [POYODislikes want:model.videoID];
+        if ([POYODislikes cached:model.videoID into:&v]) {
             NSString *text = dislikeText(&v), *now = [button titleForState:UIControlStateNormal] ?: @"";
             // Anything but our own last count is the app's title, which may have changed since.
             if (!before || ![now isEqualToString:objc_getAssociatedObject(button, kCount) ?: @""]) objc_setAssociatedObject(button, kTitle, now, OBJC_ASSOCIATION_COPY_NONATOMIC);
@@ -322,42 +342,71 @@ static void labelReel(YTReelWatchLikesController *c) {
 
 #pragma mark - The user's votes
 
+static _Atomic(BOOL) serviceReports; // the like service is known to see the votes, so the dispatcher need not
+
 static void voted(int status, id target) { // the app's numbers: 0 like, 1 dislike, 2 neither
     NSString *video = call(target, @"videoId");
     if (status < 0 || status > 2 || ![video isKindOfClass:NSString.class] || !video.length) return;
-    [OVLDislikes vote:status == 0 ? OVLVoteLike : status == 1 ? OVLVoteDislike : OVLVoteNone on:video];
+    [POYODislikes vote:status == 0 ? POYOVoteLike : status == 1 ? POYOVoteDislike : POYOVoteNone on:video];
 }
 
-// [header]
+// [21.51.1] Stands in for the like service until that has reported something. POYODislikes drops a repeated vote, so the first
+// one cannot count twice either.
 %hook YTELMDispatcher
 - (void)handleCommand:(id)command sender:(id)sender completionBlock:(id)completion {
     %orig;
-    if (![command isKindOfClass:NSClassFromString(@"YTICommand")] || ![command respondsToSelector:@selector(hasLikeEndpoint)] || ![command hasLikeEndpoint]) return;
+    if (serviceReports || ![command isKindOfClass:NSClassFromString(@"YTICommand")] || ![command respondsToSelector:@selector(hasLikeEndpoint)] || ![command hasLikeEndpoint]) return;
     YTILikeEndpoint *like = [(YTICommand *)command likeEndpoint];
-    if ([like respondsToSelector:@selector(status)]) voted(like.status, like.target);
+    if ([like respondsToSelector:@selector(status)] && [like respondsToSelector:@selector(target)]) voted(like.status, like.target);
 }
 %end
-// [unverified] The request that every kind of like button ends in. Two generations of the method.
+static void requested(int status, id target) { serviceReports = YES; voted(status, target); }
+// [21.51.1] The request behind the like buttons. One form may call the other; the repeated vote is dropped.
+%hook YTLikeServiceImpl
+- (void)makeRequestWithStatus:(int)status target:(id)target clickTrackingParams:(id)tracking queueContextParams:(id)queue requestParams:(id)params responseBlock:(id)response errorBlock:(id)error {
+    %orig;
+    requested(status, target);
+}
+- (void)makeRequestWithStatus:(int)status target:(id)target clickTrackingParams:(id)tracking queueContextParams:(id)queue requestParams:(id)params requestDispatchType:(int)type responseBlock:(id)response errorBlock:(id)error {
+    %orig;
+    requested(status, target);
+}
+%end
+// [unverified] Its name in older versions, with two generations of the method.
 %hook YTLikeService
 - (void)makeRequestWithStatus:(int)status target:(id)target clickTrackingParams:(id)tracking requestParams:(id)params responseBlock:(id)response errorBlock:(id)error {
     %orig;
-    voted(status, target);
+    requested(status, target);
 }
 - (void)makeRequestWithStatus:(int)status target:(id)target clickTrackingParams:(id)tracking requestParams:(id)params queueContextParams:(id)queue responseBlock:(id)response errorBlock:(id)error {
     %orig;
-    voted(status, target);
+    requested(status, target);
+}
+%end
+
+#pragma mark - Statistics button in PoyoTube's own settings
+
+%hook POYOPageController
+- (void)viewDidLoad {
+    %orig;
+    UIViewController *page = (UIViewController *)self;
+    if (![page.title isEqualToString:POYOPageDislikes] || page.navigationItem.rightBarButtonItem) return;
+    __weak UIViewController *weak = page;
+    page.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithPrimaryAction:[UIAction actionWithTitle:@"Statistics" image:nil identifier:nil handler:^(UIAction *a) {
+        [weak.navigationController pushViewController:POYODislikesStatisticsController() animated:YES];
+    }]];
 }
 %end
 
 %ctor {
     @autoreleasepool {
-        NSString *page = OVLPageDislikes;
-        OVLAddBool(kOn, YES, page, nil, @"Show dislikes", @"Counts come from Return YouTube Dislike, which receives the video ID. Your likes and dislikes are shared with it under a random ID.");
-        OVLAddBool(kShorts, YES, page, nil, @"Include Shorts", nil).dependsOn = kOn;
-        OVLAddBool(kPercent, NO, page, nil, @"Show as percentage", @"The share of dislikes among all votes.").dependsOn = kOn;
-        OVLAddBool(kCompact, NO, page, nil, @"Narrow spacing", @"Puts the two counts closer together.").dependsOn = kOn;
-        OVLAddBool(kEstimate, YES, page, nil, @"Estimate hidden likes", @"Shows a likely number when the uploader hides the like count.").dependsOn = kOn;
-        OVLAddBool(@"dislikes.error_notice", YES, page, nil, @"Tell me when the service fails", nil).dependsOn = kOn;
+        NSString *page = POYOPageDislikes;
+        POYOAddBool(kOn, YES, page, nil, @"Show dislikes", @"Counts come from Return YouTube Dislike, which receives the video ID. Your likes and dislikes are shared with it under a random ID.");
+        POYOAddBool(kShorts, YES, page, nil, @"Include Shorts", nil).dependsOn = kOn;
+        POYOAddBool(kPercent, NO, page, nil, @"Show as percentage", @"The share of dislikes among all votes.").dependsOn = kOn;
+        POYOAddBool(kCompact, NO, page, nil, @"Narrow spacing", @"Puts the two counts closer together.").dependsOn = kOn;
+        POYOAddBool(kEstimate, YES, page, nil, @"Estimate hidden likes", @"Shows a likely number when the uploader hides the like count.").dependsOn = kOn;
+        POYOAddBool(@"dislikes.error_notice", YES, page, nil, @"Tell me when the service fails", nil).dependsOn = kOn;
 
         spots = [NSHashTable weakObjectsHashTable];
         reelButtons = [NSHashTable weakObjectsHashTable];
@@ -368,12 +417,12 @@ static void voted(int status, id target) { // the app's numbers: 0 like, 1 disli
             for (id c in reelButtons.allObjects) labelReel(c);
         };
         NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-        for (NSString *name in @[OVLDislikesArrived, OVLSettingChanged, OVLVideoChanged])
+        for (NSString *name in @[POYODislikesArrived, POYOSettingChanged, POYOVideoChanged])
             [center addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:refreshAll];
         // Ask early, so the count is usually there before the button.
-        [center addObserverForName:OVLVideoChanged object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
-            OVLPlayer *p = OVLPlayer.shared;
-            if (p.videoID && (!p.isShort || OVLBool(kShorts))) [OVLDislikes want:p.videoID];
+        [center addObserverForName:POYOVideoChanged object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+            POYOPlayer *p = POYOPlayer.shared;
+            if (p.videoID && (!p.isShort || POYOBool(kShorts))) [POYODislikes want:p.videoID];
         }];
         %init;
     }

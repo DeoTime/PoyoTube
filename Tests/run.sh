@@ -30,11 +30,12 @@ for c in ${CC:-gcc clang}; do "$c" "${san[@]}" -o "$out/probe" "$out/probe.c" 2>
 [ -n "$cc" ] || { echo "tests: no compiler here can link the sanitizers (tried ${CC:-gcc clang})" >&2; exit 2; }
 
 failed=0; core=(Core/*.c)
+limit=(); command -v timeout >/dev/null && limit=(timeout 50) # a Mac has none
 for t in "${tests[@]}"; do
     exe=$out/$(basename "$t" .c)
     if ! "$cc" -std=gnu17 -g -O1 -Wall -Wextra -Werror "${san[@]}" -ICore -o "$exe" "$t" ${core[@]+"${core[@]}"} -lm; then
         echo "$t: BUILD FAILED"; failed=$((failed + 1))
-    elif UBSAN_OPTIONS=print_stacktrace=1 timeout 50 "$exe"; then echo "$t: ok"
+    elif UBSAN_OPTIONS=print_stacktrace=1 ${limit[@]+"${limit[@]}"} "$exe"; then echo "$t: ok"
     else echo "$t: FAILED (exit $?)"; failed=$((failed + 1)); fi
 done
 echo "tests: $((${#tests[@]} - failed)) of ${#tests[@]} passed"

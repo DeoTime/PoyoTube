@@ -1,22 +1,22 @@
 // Statistics, the contributor ID, exchange with other SponsorBlock clients, and links to the services.
 #import "SegmentsController.h"
 #import "NetClient.h"
-#import "OVLPlayer.h"
-#import "OVLSettings.h"
+#import "POYOPlayer.h"
+#import "POYOSettings.h"
 
-void OVLOpenPage(NSString *address) {
+void POYOOpenPage(NSString *address) {
     NSURL *url = [NSURL URLWithString:address];
     if (url) [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
 }
 
-@interface OVLToolRow : NSObject
+@interface POYOToolRow : NSObject
 @property (nonatomic, copy) NSString *title, *detail;
 @property (nonatomic, copy) void (^tap)(UIView *source);
 @end
-@implementation OVLToolRow
+@implementation POYOToolRow
 @end
-static OVLToolRow *row(NSString *title, NSString *detail, void (^tap)(UIView *)) {
-    OVLToolRow *r = [OVLToolRow new];
+static POYOToolRow *row(NSString *title, NSString *detail, void (^tap)(UIView *)) {
+    POYOToolRow *r = [POYOToolRow new];
     r.title = title; r.detail = detail; r.tap = tap;
     return r;
 }
@@ -43,11 +43,11 @@ static void copySecret(NSString *text) {
         options:@{UIPasteboardOptionLocalOnly: @YES, UIPasteboardOptionExpirationDate: [NSDate dateWithTimeIntervalSinceNow:120]}];
 }
 
-@interface OVLSegmentsTools : UITableViewController
+@interface POYOSegmentsTools : UITableViewController
 @end
-@implementation OVLSegmentsTools {
+@implementation POYOSegmentsTools {
     NSArray<NSString *> *_headings, *_footers;
-    NSArray<NSArray<OVLToolRow *> *> *_groups;
+    NSArray<NSArray<POYOToolRow *> *> *_groups;
     NSDictionary *_account;
     BOOL _loading, _failed;
 }
@@ -62,12 +62,12 @@ static void copySecret(NSString *text) {
 }
 - (void)loadAccount {
     _account = nil; _failed = NO;
-    _loading = OVLSegmentsUserID(NO).length > 0 && OVLBool(@"segments.enabled");
+    _loading = POYOSegmentsUserID(NO).length > 0 && POYOBool(@"segments.enabled");
     [self build];
     if (!_loading) return;
     __weak typeof(self) weak = self;
-    OVLSegmentsStatistics(^(NSDictionary *info) {
-        OVLSegmentsTools *s = weak;
+    POYOSegmentsStatistics(^(NSDictionary *info) {
+        POYOSegmentsTools *s = weak;
         if (!s) return;
         s->_loading = NO; s->_account = info; s->_failed = !info;
         [s build];
@@ -76,10 +76,10 @@ static void copySecret(NSString *text) {
 
 - (void)build {
     __weak typeof(self) weak = self;
-    BOOL hasID = OVLSegmentsUserID(NO).length > 0;
+    BOOL hasID = POYOSegmentsUserID(NO).length > 0;
     NSArray *local = @[
-        row(@"Segments skipped", whole(OVLSegmentsSkipCount()), nil),
-        row(@"Time saved", span(OVLSegmentsSecondsSaved()), nil),
+        row(@"Segments skipped", whole(POYOSegmentsSkipCount()), nil),
+        row(@"Time saved", span(POYOSegmentsSecondsSaved()), nil),
         row(@"Reset this count", nil, ^(UIView *source) { [weak confirmResetFrom:source]; })];
 
     NSMutableArray *account = [NSMutableArray new];
@@ -88,33 +88,34 @@ static void copySecret(NSString *text) {
     else if (_account) {
         double sent = valueIn(_account, @"segmentCount"), all = sent + valueIn(_account, @"ignoredSegmentCount");
         NSString *page = [@"https://sb.ltn.fi/userid/" stringByAppendingString:stringIn(_account, @"userID")];
-        [account addObject:row(@"Segments submitted", whole(sent), all > 0 ? ^(UIView *source) { OVLOpenPage(page); } : (void (^)(UIView *))nil)];
+        [account addObject:row(@"Segments submitted", whole(sent), all > 0 ? ^(UIView *source) { POYOOpenPage(page); } : (void (^)(UIView *))nil)];
         if (all > 0) {
             [account addObject:row(@"Public name", stringIn(_account, @"userName"), ^(UIView *source) { [weak editName]; })];
             [account addObject:row(@"Skips by other viewers", whole(valueIn(_account, @"viewCount")), nil)];
             [account addObject:row(@"Time saved for them", span(valueIn(_account, @"minutesSaved") * 60), nil)];
         }
         if (valueIn(_account, @"reputation") != 0) [account addObject:row(@"Reputation", [NSString stringWithFormat:@"%.2f", valueIn(_account, @"reputation")], nil)];
-        [account addObject:row(@"Leaderboard", nil, ^(UIView *source) { OVLOpenPage(@"https://sponsor.ajay.app/stats/"); })];
+        if (POYOSegmentsIsModerator()) [account addObject:row(@"Role", @"Moderator", nil)];
+        [account addObject:row(@"Leaderboard", nil, ^(UIView *source) { POYOOpenPage(@"https://sponsor.ajay.app/stats/"); })];
     } else [account addObject:_failed ? row(@"Statistics are unavailable", @"Tap to try again.", ^(UIView *source) { [weak loadAccount]; })
                                       : row(@"Segment skipping is off", nil, nil)];
 
     NSMutableArray *identity = [NSMutableArray new];
-    if (hasID) [identity addObject:row(@"Copy private ID", nil, ^(UIView *source) { copySecret(OVLSegmentsUserID(NO)); OVLToast(@"Copied for two minutes."); })];
+    if (hasID) [identity addObject:row(@"Copy private ID", nil, ^(UIView *source) { copySecret(POYOSegmentsUserID(NO)); POYOToast(@"Copied for two minutes."); })];
     [identity addObject:row(hasID ? @"Replace private ID" : @"Use an existing private ID", nil, ^(UIView *source) { [weak editID]; })];
 
     NSArray *transfer = @[
-        row(@"Copy settings", nil, ^(UIView *source) { copySecret(OVLSegmentsExport()); OVLToast(@"Copied for two minutes."); }),
+        row(@"Copy settings", nil, ^(UIView *source) { copySecret(POYOSegmentsExport()); POYOToast(@"Copied for two minutes."); }),
         row(@"Paste settings", nil, ^(UIView *source) { [weak pasteSettings]; })];
     NSArray *links = @[
-        row(@"Segment guidelines", nil, ^(UIView *source) { OVLOpenPage(@"https://wiki.sponsor.ajay.app/w/Guidelines"); }),
-        row(@"SponsorBlock", @"Segment times", ^(UIView *source) { OVLOpenPage(@"https://sponsor.ajay.app"); }),
-        row(@"Return YouTube Dislike", @"Dislike counts", ^(UIView *source) { OVLOpenPage(@"https://returnyoutubedislike.com"); }),
-        row(@"DeArrow", @"Community thumbnails", ^(UIView *source) { OVLOpenPage(@"https://dearrow.ajay.app"); })];
+        row(@"Segment guidelines", nil, ^(UIView *source) { POYOOpenPage(@"https://wiki.sponsor.ajay.app/w/Guidelines"); }),
+        row(@"SponsorBlock", @"Segment times", ^(UIView *source) { POYOOpenPage(@"https://sponsor.ajay.app"); }),
+        row(@"Return YouTube Dislike", @"Dislike counts", ^(UIView *source) { POYOOpenPage(@"https://returnyoutubedislike.com"); }),
+        row(@"DeArrow", @"Community thumbnails", ^(UIView *source) { POYOOpenPage(@"https://dearrow.ajay.app"); })];
 
     _headings = @[@"On this iPad", @"Your contributions", @"Private ID", @"Other SponsorBlock clients", @"About the services"];
-    _footers = @[@"", @"", @"The ID works like a password. Anybody who has it can vote and submit in your name. It is not part of Overlook's settings export.",
-        @"The copied text includes your private ID if you have one.", @"Independent community projects. Overlook is not affiliated with them."];
+    _footers = @[@"", @"", @"The ID works like a password. Anybody who has it can vote and submit in your name. It is not part of PoyoTube's settings export.",
+        @"The copied text includes your private ID if you have one.", @"Independent community projects. PoyoTube is not affiliated with them."];
     _groups = @[local, account, identity, transfer, links];
     [self.tableView reloadData];
 }
@@ -125,7 +126,7 @@ static void copySecret(NSString *text) {
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)section { return _footers[section].length ? _footers[section] : nil; }
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)ip {
     UITableViewCell *cell = [t dequeueReusableCellWithIdentifier:@"tool" forIndexPath:ip];
-    OVLToolRow *r = _groups[ip.section][ip.row];
+    POYOToolRow *r = _groups[ip.section][ip.row];
     UIListContentConfiguration *c = UIListContentConfiguration.valueCellConfiguration;
     c.text = r.title; c.secondaryText = r.detail;
     if (r.tap) c.textProperties.color = self.view.tintColor;
@@ -136,15 +137,15 @@ static void copySecret(NSString *text) {
 }
 - (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [t deselectRowAtIndexPath:ip animated:YES];
-    OVLToolRow *r = _groups[ip.section][ip.row];
+    POYOToolRow *r = _groups[ip.section][ip.row];
     if (r.tap) r.tap([t cellForRowAtIndexPath:ip]);
 }
 
 - (void)confirmResetFrom:(UIView *)source {
     UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Reset skipped segments and time saved?" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    [a addAction:[UIAlertAction actionWithTitle:@"Reset" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) { OVLSegmentsSetSaved(0, 0); [self build]; }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Reset" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *x) { POYOSegmentsSetSaved(0, 0); [self build]; }]];
     [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    OVLPresentSheet(a, source);
+    POYOPresentSheet(a, source);
 }
 - (void)ask:(NSString *)title message:(NSString *)message text:(NSString *)text secret:(BOOL)secret then:(void (^)(NSString *))then {
     UIAlertController *a = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
@@ -161,8 +162,8 @@ static void copySecret(NSString *text) {
     __weak typeof(self) weak = self;
     [self ask:@"Public name" message:@"Shown on the leaderboard to everybody." text:stringIn(_account, @"userName") secret:NO then:^(NSString *name) {
         if (!name.length) return;
-        OVLSegmentsSetUserName(name, ^(NSString *problem) {
-            OVLToast(problem ? [@"The name was not changed: " stringByAppendingString:problem] : @"Name changed.");
+        POYOSegmentsSetUserName(name, ^(NSString *problem) {
+            POYOToast(problem ? [@"The name was not changed: " stringByAppendingString:problem] : @"Name changed.");
             if (!problem) [weak loadAccount];
         });
     }];
@@ -170,23 +171,23 @@ static void copySecret(NSString *text) {
 - (void)editID {
     __weak typeof(self) weak = self;
     [self ask:@"Private ID" message:@"Paste the ID from another SponsorBlock client. It replaces the current one." text:@"" secret:YES then:^(NSString *text) {
-        if (OVLSegmentsSetUserID(text)) [weak loadAccount]; else OVLToast(@"A private ID has at least 30 characters.");
+        if (POYOSegmentsSetUserID(text)) [weak loadAccount]; else POYOToast(@"A private ID has at least 30 characters.");
     }];
 }
 - (void)pasteSettings {
-    NSString *problem = OVLSegmentsImport(UIPasteboard.generalPasteboard.string ?: @"");
-    OVLToast(problem ?: @"Settings imported.");
+    NSString *problem = POYOSegmentsImport(UIPasteboard.generalPasteboard.string ?: @"");
+    POYOToast(problem ?: @"Settings imported.");
     if (!problem) [self loadAccount];
 }
 @end
 
-UIViewController *OVLSegmentsToolsController(void) { return [OVLSegmentsTools new]; }
-void OVLSegmentsShowTools(void) {
-    UIViewController *tools = OVLSegmentsToolsController();
+UIViewController *POYOSegmentsToolsController(void) { return [POYOSegmentsTools new]; }
+void POYOSegmentsShowTools(void) {
+    UIViewController *tools = POYOSegmentsToolsController();
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:tools];
     nav.modalPresentationStyle = UIModalPresentationFormSheet;
     __weak UINavigationController *weak = nav;
     tools.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
         primaryAction:[UIAction actionWithHandler:^(UIAction *a) { [weak dismissViewControllerAnimated:YES completion:nil]; }]];
-    [OVLTopController() presentViewController:nav animated:YES completion:nil];
+    [POYOTopController() presentViewController:nav animated:YES completion:nil];
 }

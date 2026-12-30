@@ -7,7 +7,7 @@ typedef double CGFloat;
 #define CGFLOAT_MIN DBL_MIN
 #define CGFLOAT_EPSILON DBL_EPSILON
 #define CG_INLINE static inline
-#define CG_EXTERN OVL_EXTERN
+#define CG_EXTERN POYO_EXTERN
 #define CG_BOXABLE __attribute__((objc_boxable))
 typedef struct CG_BOXABLE CGPoint { CGFloat x, y; } CGPoint;
 typedef struct CG_BOXABLE CGSize { CGFloat width, height; } CGSize;

@@ -3,19 +3,19 @@
 NS_ASSUME_NONNULL_BEGIN
 
 // Every completion runs on a background queue. status is 0 when no answer arrived.
-typedef void (^OVLNetDone)(NSInteger status, id _Nullable json, NSString *_Nullable text);
+typedef void (^POYONetDone)(NSInteger status, id _Nullable json, NSString *_Nullable text);
 
 // base may end with a slash; nil unless the result is a valid https URL.
-NSURL *_Nullable OVLNetURL(NSString *base, NSString *path, NSDictionary<NSString *, NSString *> *_Nullable query);
-void OVLNetGet(NSURL *_Nullable url, NSTimeInterval timeout, OVLNetDone done);
-void OVLNetPost(NSURL *_Nullable url, NSDictionary *_Nullable body, NSTimeInterval timeout, OVLNetDone done);
+NSURL *_Nullable POYONetURL(NSString *base, NSString *path, NSDictionary<NSString *, NSString *> *_Nullable query);
+void POYONetGet(NSURL *_Nullable url, NSTimeInterval timeout, POYONetDone done);
+void POYONetPost(NSURL *_Nullable url, NSDictionary *_Nullable body, NSTimeInterval timeout, POYONetDone done);
 // Asks only for the response header, then hangs up.
-void OVLNetProbe(NSURL *_Nullable url, void (^done)(NSInteger status, BOOL isImage));
-NSString *OVLNetProblem(NSInteger status); // short text for a toast
+void POYONetProbe(NSURL *_Nullable url, void (^done)(NSInteger status, BOOL isImage));
+NSString *POYONetProblem(NSInteger status); // short text for a toast
 
 // Values that must not leave the device through a settings export (service IDs, local statistics).
-id _Nullable OVLPrivateValue(NSString *key);
-void OVLSetPrivateValue(NSString *key, id _Nullable value);
-NSString *OVLRandomToken(NSUInteger length); // letters and digits
+id _Nullable POYOPrivateValue(NSString *key);
+void POYOSetPrivateValue(NSString *key, id _Nullable value);
+NSString *POYORandomToken(NSUInteger length); // letters and digits
 
 NS_ASSUME_NONNULL_END

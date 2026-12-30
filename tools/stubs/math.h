@@ -13,10 +13,10 @@
 #define isinf(x) __builtin_isinf(x)
 #define isfinite(x) __builtin_isfinite(x)
 #define signbit(x) __builtin_signbit(x)
-#define OVL_M1(n) extern double n(double); extern float n##f(float);
-#define OVL_M2(n) extern double n(double, double); extern float n##f(float, float);
-OVL_M1(sin) OVL_M1(cos) OVL_M1(tan) OVL_M1(asin) OVL_M1(acos) OVL_M1(atan) OVL_M1(sinh) OVL_M1(cosh) OVL_M1(tanh) OVL_M1(exp) OVL_M1(exp2) OVL_M1(log) OVL_M1(log2) OVL_M1(log10)
-OVL_M1(sqrt) OVL_M1(cbrt) OVL_M1(fabs) OVL_M1(floor) OVL_M1(ceil) OVL_M1(round) OVL_M1(trunc) OVL_M1(rint) OVL_M1(nearbyint)
-OVL_M2(pow) OVL_M2(fmod) OVL_M2(atan2) OVL_M2(hypot) OVL_M2(fmin) OVL_M2(fmax) OVL_M2(copysign) OVL_M2(fdim) OVL_M2(remainder)
+#define POYO_M1(n) extern double n(double); extern float n##f(float);
+#define POYO_M2(n) extern double n(double, double); extern float n##f(float, float);
+POYO_M1(sin) POYO_M1(cos) POYO_M1(tan) POYO_M1(asin) POYO_M1(acos) POYO_M1(atan) POYO_M1(sinh) POYO_M1(cosh) POYO_M1(tanh) POYO_M1(exp) POYO_M1(exp2) POYO_M1(log) POYO_M1(log2) POYO_M1(log10)
+POYO_M1(sqrt) POYO_M1(cbrt) POYO_M1(fabs) POYO_M1(floor) POYO_M1(ceil) POYO_M1(round) POYO_M1(trunc) POYO_M1(rint) POYO_M1(nearbyint)
+POYO_M2(pow) POYO_M2(fmod) POYO_M2(atan2) POYO_M2(hypot) POYO_M2(fmin) POYO_M2(fmax) POYO_M2(copysign) POYO_M2(fdim) POYO_M2(remainder)
 extern long lround(double), lroundf(float), lrint(double); extern long long llround(double), llrint(double);
 extern double modf(double, double *);

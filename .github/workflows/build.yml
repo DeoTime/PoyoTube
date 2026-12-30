@@ -1,15 +1,25 @@
 name: build
-on: [workflow_dispatch, push]
+on:
+  push:
+    # The signer runs elsewhere, so a change to it alone is no new version of the tweak.
+    paths-ignore: [signer/**, docs/**]
+  workflow_dispatch:
 permissions:
   contents: read
+# Builds of a branch run one at a time, so an older one can't be released after a newer one.
+concurrency: build-${{ github.ref }}
+env:
+  # The app compares this with its own version to spot an update, so it must go up every time.
+  VERSION: 1.0.${{ github.run_number }}
 jobs:
   package:
     runs-on: macos-latest
+    timeout-minutes: 30
     env:
       THEOS: ${{ github.workspace }}/theos
     steps:
       - uses: actions/checkout@v4
-        with: { path: overlook }
+        with: { path: poyotube }
       - name: Fetch Theos and headers
         run: |
           brew install ldid make
@@ -17,8 +27,62 @@ jobs:
           pin() { git init -q "$2" && git -C "$2" fetch -q --depth 1 "$1" "$3" && git -C "$2" checkout -q FETCH_HEAD; }
           pin https://github.com/PoomSmart/YouTubeHeader.git "$THEOS/include/YouTubeHeader" 2a0ce55ecee1df37d7414172488082cb1feeb811
           pin https://github.com/PoomSmart/PSHeader.git "$THEOS/include/PSHeader" a2f6a6b8371672edc9cf88ad585fec5b28ae673b
+      - name: Test
+        working-directory: poyotube
+        run: bash Tests/run.sh
       - name: Build
-        working-directory: overlook
-        run: PATH="$(brew --prefix make)/libexec/gnubin:$PATH" make package FINALPACKAGE=1
+        working-directory: poyotube
+        run: |
+          PATH="$(brew --prefix make)/libexec/gnubin:$PATH" make package FINALPACKAGE=1 PACKAGE_VERSION="$VERSION"
+          test "$(ls packages/*.deb | wc -l)" -eq 1
+          mv packages/*.deb PoyoTube.deb
       - uses: actions/upload-artifact@v4
-        with: { name: overlook-deb, path: overlook/packages/*.deb }
+        with: { name: poyotube-deb, path: poyotube/PoyoTube.deb, if-no-files-found: error }
+
+  # Only the tweak. The app it goes into isn't ours to publish, so the signer adds that from its own copy.
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v1.0.${{ github.run_number }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: poyotube-deb }
+      - name: Publish the release
+        run: |
+          printf '{"version": "%s"}\n' "$VERSION" > update.json
+          # An old run that is made again must not take the place of a newer release.
+          newest=$( { gh release list --limit 100 --exclude-drafts --json tagName --jq '.[].tagName'; echo "$TAG"; } | sort -V | tail -1)
+          latest=true; [ "$newest" = "$TAG" ] || latest=false
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" PoyoTube.deb update.json --clobber
+            # A run that was stopped half way leaves a draft, which nobody can see.
+            gh release edit "$TAG" --draft=false --latest="$latest"
+          else
+            gh release create "$TAG" PoyoTube.deb update.json --target "$GITHUB_SHA" --title "PoyoTube $VERSION" --generate-notes --latest="$latest"
+          fi
+
+  # Has the signer look for the release right away (see signer/run.sh). It sends nothing but that.
+  tell:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Tell the signer
+        env:
+          SIGNER: ${{ secrets.SIGNER }}
+        run: |
+          if [ -z "$SIGNER" ]; then
+            echo "::notice::There is no secret SIGNER, so the signer finds this release by itself within five minutes."
+            exit 0
+          fi
+          # Quiet, because curl's own messages would have the address in them.
+          status=$(curl -s --retry 4 --retry-connrefused --max-time 30 -o /dev/null -w '%{http_code}' -X POST "${SIGNER%/}/look") || true
+          if [ "$status" = 202 ]; then echo "The signer is looking now."; else echo "::warning::The signer answered $status. It looks every five minutes anyway."; fi

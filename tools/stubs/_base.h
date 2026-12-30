@@ -8,9 +8,9 @@
 #include <limits.h>
 #include <float.h>
 #ifdef __cplusplus
-#define OVL_EXTERN extern "C"
+#define POYO_EXTERN extern "C"
 #else
-#define OVL_EXTERN extern
+#define POYO_EXTERN extern
 #endif
 typedef long ssize_t; typedef long long off_t; typedef int pid_t; typedef unsigned uid_t, gid_t, mode_t; typedef int32_t dev_t;
 typedef unsigned char u_char; typedef unsigned int u_int; typedef unsigned long u_long, vm_size_t; typedef int kern_return_t;

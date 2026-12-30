@@ -1,19 +1,19 @@
-#import "OVLPlayer.h"
+#import "POYOPlayer.h"
 #import <objc/message.h>
 
-NSString *const OVLVideoChanged = @"OVLVideoChanged", *const OVLTimeChanged = @"OVLTimeChanged",
-    *const OVLFullscreenChanged = @"OVLFullscreenChanged", *const OVLOverlayShown = @"OVLOverlayShown";
+NSString *const POYOVideoChanged = @"POYOVideoChanged", *const POYOTimeChanged = @"POYOTimeChanged",
+    *const POYOFullscreenChanged = @"POYOFullscreenChanged", *const POYOOverlayShown = @"POYOOverlayShown";
 
-@implementation OVLOverlayButton
+@implementation POYOOverlayButton
 @end
 
-@interface OVLPlayer ()
+@interface POYOPlayer ()
 @property (nonatomic, readwrite, nullable) NSString *videoID;
 @property (nonatomic, readwrite) double time, duration;
 @property (nonatomic, readwrite) BOOL isShort, isFullscreen, isAd;
 @end
-@implementation OVLPlayer
-+ (OVLPlayer *)shared { static OVLPlayer *p; static dispatch_once_t once; dispatch_once(&once, ^{ p = [OVLPlayer new]; }); return p; }
+@implementation POYOPlayer
++ (POYOPlayer *)shared { static POYOPlayer *p; static dispatch_once_t once; dispatch_once(&once, ^{ p = [POYOPlayer new]; }); return p; }
 - (void)post:(NSString *)name { [NSNotificationCenter.defaultCenter postNotificationName:name object:self]; }
 - (void)seekTo:(double)seconds {
     SEL sel = NSSelectorFromString(@"seekToTime:");
@@ -25,24 +25,24 @@ NSString *const OVLVideoChanged = @"OVLVideoChanged", *const OVLTimeChanged = @"
 - (void)noteVideo:(NSString *)videoID isShort:(BOOL)isShort {
     if (self.isShort == isShort && (videoID == self.videoID || [videoID isEqualToString:self.videoID])) return;
     self.videoID = videoID; self.isShort = isShort; self.time = 0; self.duration = 0; self.isAd = NO;
-    [self post:OVLVideoChanged];
+    [self post:POYOVideoChanged];
 }
 - (void)noteTime:(double)time duration:(double)duration isAd:(BOOL)isAd {
     self.time = time; self.duration = duration; self.isAd = isAd;
-    [self post:OVLTimeChanged];
+    [self post:POYOTimeChanged];
 }
 - (void)noteFullscreen:(BOOL)fullscreen {
     if (fullscreen == self.isFullscreen) return;
     self.isFullscreen = fullscreen;
-    [self post:OVLFullscreenChanged];
+    [self post:POYOFullscreenChanged];
 }
 @end
 
-static NSMutableArray<OVLOverlayButton *> *buttons(void) {
+static NSMutableArray<POYOOverlayButton *> *buttons(void) {
     static NSMutableArray *b; static dispatch_once_t once; dispatch_once(&once, ^{ b = [NSMutableArray new]; }); return b;
 }
-void OVLAddOverlayButton(OVLOverlayButton *button) { [buttons() addObject:button]; }
-NSArray<OVLOverlayButton *> *OVLOverlayButtons(void) { return [buttons() copy]; }
+void POYOAddOverlayButton(POYOOverlayButton *button) { [buttons() addObject:button]; }
+NSArray<POYOOverlayButton *> *POYOOverlayButtons(void) { return [buttons() copy]; }
 
 static UIWindow *keyWindow(void) {
     UIWindow *fallback = nil;
@@ -55,13 +55,13 @@ static UIWindow *keyWindow(void) {
     }
     return fallback;
 }
-UIViewController *OVLTopController(void) {
+UIViewController *POYOTopController(void) {
     UIViewController *c = keyWindow().rootViewController;
     while (c.presentedViewController && !c.presentedViewController.isBeingDismissed) c = c.presentedViewController;
     return c;
 }
-void OVLPresentSheet(UIAlertController *sheet, UIView *source) {
-    UIViewController *top = OVLTopController();
+void POYOPresentSheet(UIAlertController *sheet, UIView *source) {
+    UIViewController *top = POYOTopController();
     if (!top) return;
     UIPopoverPresentationController *pop = sheet.popoverPresentationController;
     if (pop) {
@@ -72,7 +72,7 @@ void OVLPresentSheet(UIAlertController *sheet, UIView *source) {
     }
     [top presentViewController:sheet animated:YES completion:nil];
 }
-void OVLToast(NSString *message) {
+void POYOToast(NSString *message) {
     dispatch_async(dispatch_get_main_queue(), ^{
         UIWindow *w = keyWindow();
         if (!w || !message.length) return;

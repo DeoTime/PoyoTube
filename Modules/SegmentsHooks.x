@@ -6,20 +6,20 @@
 #import <YouTubeHeader/YTMainWindow.h>
 #import <YouTubeHeader/YTSegmentableInlinePlayerBarView.h>
 #import "SegmentsController.h"
-#import "OVLPlayer.h"
-#import "OVLSettings.h"
+#import "POYOPlayer.h"
+#import "POYOSettings.h"
 
 #pragma mark - Seek bars
 
-// Three generations of the bar. [header] classes; layoutSubviews is UIView's.
-%hook YTInlinePlayerBarView
-- (void)layoutSubviews { %orig; [OVLSegments.shared decorateBar:(UIView *)self]; }
+// Three generations of the bar. An app version shows one of them, and decorating twice changes nothing.
+%hook YTInlinePlayerBarView // [21.51.1]
+- (void)layoutSubviews { %orig; [POYOSegments.shared decorateBar:(UIView *)self]; }
 %end
-%hook YTSegmentableInlinePlayerBarView
-- (void)layoutSubviews { %orig; [OVLSegments.shared decorateBar:(UIView *)self]; }
+%hook YTSegmentableInlinePlayerBarView // [header] older versions
+- (void)layoutSubviews { %orig; [POYOSegments.shared decorateBar:(UIView *)self]; }
 %end
-%hook YTModularPlayerBarView
-- (void)layoutSubviews { %orig; [OVLSegments.shared decorateBar:(UIView *)self]; }
+%hook YTModularPlayerBarView // [21.51.1] the one in the current player
+- (void)layoutSubviews { %orig; [POYOSegments.shared decorateBar:(UIView *)self]; }
 %end
 
 #pragma mark - Duration label
@@ -36,25 +36,32 @@ static void adopt(UILabel *label) {
 }
 // Removes what an earlier call added, in case the app reads the label and writes it back.
 static NSString *withLength(UILabel *label, NSString *text) {
-    NSString *old = objc_getAssociatedObject(label, kSuffix), *suffix = text.length ? OVLSegments.shared.lengthSuffix : nil;
+    NSString *old = objc_getAssociatedObject(label, kSuffix), *suffix = text.length ? POYOSegments.shared.lengthSuffix : nil;
     if (old && [text hasSuffix:old]) text = [text substringToIndex:text.length - old.length];
     objc_setAssociatedObject(label, kSuffix, suffix, OBJC_ASSOCIATION_COPY_NONATOMIC);
-    if ((old || suffix) && ![old isEqualToString:suffix]) [label.superview setNeedsLayout]; // the width changed
+    if ((old || suffix) && ![old isEqualToString:suffix]) { // The width changed. The label can sit in a background view, whose parents size it.
+        UIView *v = label.superview;
+        for (int i = 0; v && i < 4; i++, v = v.superview) [v setNeedsLayout];
+    }
     return suffix ? [text stringByAppendingString:suffix] : text;
 }
 
-// [header] class; setText: is UILabel's.
+// [21.51.1] class; setText: is UILabel's.
 %hook YTLabel
 - (void)setText:(NSString *)text { %orig(objc_getAssociatedObject(self, kDuration) ? withLength((UILabel *)self, text) : text); }
+// [21.51.1] May set the text without setText:. If it does use it, the suffix is found there and not added again.
+- (void)setFontAttributes:(id)attributes text:(NSString *)text {
+    %orig(attributes, objc_getAssociatedObject(self, kDuration) && [text isKindOfClass:NSString.class] ? withLength((UILabel *)self, text) : text);
+}
 %end
-// [header]
+// [header] Held the label until 21.50.
 %hook YTInlinePlayerBarContainerView
 - (void)layoutSubviews {
     %orig;
     if ([self respondsToSelector:@selector(durationLabel)]) adopt(self.durationLabel);
 }
 %end
-// [header] Holds the label in newer versions.
+// [21.51.1] Holds the label now.
 %hook WatchTimestampView
 - (void)layoutSubviews {
     %orig;
@@ -64,50 +71,51 @@ static NSString *withLength(UILabel *label, NSString *text) {
 
 #pragma mark - Keyboard
 
-// [header] class; keyCommands is UIResponder's. The player is rarely in the responder chain, but its window always is.
+// [21.51.1] class; keyCommands is UIResponder's. The player is rarely in the responder chain, but its window always is.
 %hook YTMainWindow
 - (NSArray<UIKeyCommand *> *)keyCommands {
     NSArray *existing = %orig;
     UIWindow *window = (UIWindow *)self;
-    if (!OVLSegments.shared.canSkipByKey || OVLPlayer.shared.controller.viewIfLoaded.window != window || window.rootViewController.presentedViewController) return existing;
-    UIKeyCommand *skip = [UIKeyCommand keyCommandWithInput:@"s" modifierFlags:UIKeyModifierAlternate action:@selector(ovl_skipSegment)];
+    if (!POYOSegments.shared.canSkipByKey || POYOPlayer.shared.controller.viewIfLoaded.window != window || window.rootViewController.presentedViewController) return existing;
+    UIKeyCommand *skip = [UIKeyCommand keyCommandWithInput:@"s" modifierFlags:UIKeyModifierAlternate action:@selector(poyo_skipSegment)];
     skip.discoverabilityTitle = @"Skip segment";
     return [existing ?: @[] arrayByAddingObject:skip];
 }
 %new
-- (void)ovl_skipSegment { [OVLSegments.shared skipCurrent]; }
+- (void)poyo_skipSegment { [POYOSegments.shared skipCurrent]; }
 %end
 
-#pragma mark - Tools button in Overlook's own settings
+#pragma mark - Tools button in PoyoTube's own settings
 
-%hook OVLPageController
+%hook POYOPageController
 - (void)viewDidLoad {
     %orig;
     UIViewController *page = (UIViewController *)self;
-    if (![page.title isEqualToString:OVLPageSegments] || page.navigationItem.rightBarButtonItem) return;
+    if (![page.title isEqualToString:POYOPageSegments] || page.navigationItem.rightBarButtonItem) return;
     __weak UIViewController *weak = page;
     page.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithPrimaryAction:[UIAction actionWithTitle:@"Tools" image:nil identifier:nil handler:^(UIAction *a) {
-        [weak.navigationController pushViewController:OVLSegmentsToolsController() animated:YES];
+        [weak.navigationController pushViewController:POYOSegmentsToolsController() animated:YES];
     }]];
 }
 %end
 
 static void addButton(NSString *key, NSString *symbol, NSString *label, void (^tap)(UIView *)) {
-    OVLOverlayButton *b = [OVLOverlayButton new];
+    POYOOverlayButton *b = [POYOOverlayButton new];
     b.identifier = key; b.symbol = symbol; b.label = label; b.tap = tap;
-    b.visible = ^BOOL { return OVLBool(key) && OVLSegments.shared.isActive; };
-    b.longPress = ^(UIView *source) { OVLSegmentsShowTools(); };
-    OVLAddOverlayButton(b);
+    b.visible = ^BOOL { return POYOBool(key) && POYOSegments.shared.isActive; };
+    b.longPress = ^(UIView *source) { POYOSegmentsShowTools(); };
+    POYOAddOverlayButton(b);
 }
 
 %ctor {
     @autoreleasepool {
-        OVLSegmentsRegisterSettings();
-        addButton(@"segments.vote_button", @"hand.thumbsup.circle", @"Vote on segments", ^(UIView *source) { [OVLSegments.shared showVotingFrom:source]; });
-        addButton(@"segments.create_button", @"scissors", @"New segment", ^(UIView *source) { [OVLSegments.shared toggleDraftPanelFrom:source]; });
+        POYOSegmentsRegisterSettings();
+        POYOSegmentsSplitColors(); // colours stored by an earlier version
+        addButton(@"segments.vote_button", @"hand.thumbsup.circle", @"Vote on segments", ^(UIView *source) { [POYOSegments.shared showVotingFrom:source]; });
+        addButton(@"segments.create_button", @"scissors", @"New segment", ^(UIView *source) { [POYOSegments.shared toggleDraftPanelFrom:source]; });
         durationLabels = [NSHashTable weakObjectsHashTable];
-        OVLSegments.shared.lengthChanged = ^{ for (UILabel *label in durationLabels.allObjects) if (label.text.length) label.text = label.text; };
-        [OVLSegments.shared start];
+        POYOSegments.shared.lengthChanged = ^{ for (UILabel *label in durationLabels.allObjects) if (label.text.length) label.text = label.text; };
+        [POYOSegments.shared start];
         %init;
     }
 }

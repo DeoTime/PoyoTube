@@ -8,4 +8,4 @@ struct sockaddr_storage { uint8_t ss_len; sa_family_t ss_family; char pad[126]; 
 #define AF_INET6 30
 #define SOCK_STREAM 1
 #define SOCK_DGRAM 2
-OVL_EXTERN int socket(int, int, int), connect(int, const struct sockaddr *, socklen_t);
+POYO_EXTERN int socket(int, int, int), connect(int, const struct sockaddr *, socklen_t);

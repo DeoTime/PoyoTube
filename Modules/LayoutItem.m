@@ -90,7 +90,7 @@ static BOOL containsAny(NSString *text, NSArray<NSString *> *needles) {
     return NO;
 }
 
-NSString *OVLTemplateName(NSString *text) {
+NSString *POYOTemplateName(NSString *text) {
     NSRange dot = text ? [text rangeOfString:@".eml"] : NSMakeRange(NSNotFound, 0);
     if (dot.location == NSNotFound) return nil;
     NSUInteger start = dot.location;
@@ -102,9 +102,9 @@ NSString *OVLTemplateName(NSString *text) {
     return start == dot.location ? nil : [text substringWithRange:NSMakeRange(start, NSMaxRange(dot) - start)];
 }
 
-NSArray<NSString *> *OVLLines(NSString *key) {
+NSArray<NSString *> *POYOLines(NSString *key) {
     NSMutableArray *out = [NSMutableArray new];
-    for (NSString *line in [OVLString(key) componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
+    for (NSString *line in [POYOString(key) componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
         NSString *t = [line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
         if (t.length) [out addObject:t];
     }
@@ -112,14 +112,14 @@ NSArray<NSString *> *OVLLines(NSString *key) {
 }
 
 static _Atomic(NSUInteger) gGeneration = 1;
-NSUInteger OVLLayoutGeneration(void) { return atomic_load(&gGeneration); }
+NSUInteger POYOLayoutGeneration(void) { return atomic_load(&gGeneration); }
 __attribute__((constructor)) static void watchSettings(void) {
-    [NSNotificationCenter.defaultCenter addObserverForName:OVLSettingChanged object:nil queue:nil usingBlock:^(NSNotification *n) {
+    [NSNotificationCenter.defaultCenter addObserverForName:POYOSettingChanged object:nil queue:nil usingBlock:^(NSNotification *n) {
         atomic_fetch_add(&gGeneration, 1);
     }];
 }
 
-NSArray<NSString *> *OVLVideoRowNames(void) {
+NSArray<NSString *> *POYOVideoRowNames(void) {
     static NSArray *names; static dispatch_once_t once;
     // "video_with_context" also covers the home_, search_ and related_ variants.
     dispatch_once(&once, ^{ names = @[@"video_with_context", @"video_lockup_with_attachment", @"compact_video", @"video_card", @"grid_video"]; });
@@ -128,7 +128,7 @@ NSArray<NSString *> *OVLVideoRowNames(void) {
 
 #pragma mark Item
 
-@implementation OVLLayoutItem {
+@implementation POYOLayoutItem {
     NSData *_payload;
     NSArray *_strings;
     NSString *_words, *_late;
@@ -143,7 +143,7 @@ NSArray<NSString *> *OVLVideoRowNames(void) {
         __block NSString *name = nil;
         eachString(payload ?: [NSData data], ^(const uint8_t *p, size_t n, int depth) {
             if (depth >= best || !memmem(p, n, ".eml", 4)) return;
-            NSString *found = OVLTemplateName(stringFrom(p, n));
+            NSString *found = POYOTemplateName(stringFrom(p, n));
             if (found) { best = depth; name = found; }
         });
         self.identifier = name ?: @"";
@@ -157,7 +157,7 @@ NSArray<NSString *> *OVLVideoRowNames(void) {
 // because dumping every node's element while scrolling would be far too slow.
 - (NSString *)text {
     if (super.text) return super.text;
-    if (_scope == OVLScopePart) return @"";
+    if (_scope == POYOScopePart) return @"";
     NSMutableOrderedSet *parts = [NSMutableOrderedSet new];
     for (NSString *s in self.strings) if (s.length <= 200) [parts addObject:s];
     super.text = [parts.array componentsJoinedByString:@"\n"];
@@ -193,7 +193,7 @@ static NSArray<NSString *> *quotedStrings(NSString *dump) {
 
 - (NSArray<NSString *> *)strings {
     if (_strings) return _strings;
-    if (_scope == OVLScopePart) return _strings = quotedStrings([self late]);
+    if (_scope == POYOScopePart) return _strings = quotedStrings([self late]);
     NSMutableArray *out = [NSMutableArray new];
     eachString(_payload ?: [NSData data], ^(const uint8_t *p, size_t n, int depth) {
         NSString *s = stringFrom(p, n);
@@ -240,10 +240,10 @@ static BOOL isReadable(NSString *s) {
 
 - (BOOL)mentions:(NSArray<NSString *> *)needles {
     // Only a template's outermost node describes all of it, and asking every inner node would be slow.
-    if (_scope == OVLScopePart && !_templateRoot) return NO;
+    if (_scope == POYOScopePart && !_templateRoot) return NO;
     _usedEvidence = YES;
     if (containsAny(_asset, needles)) return YES;
-    if (_scope == OVLScopePart) return containsAny([self late], needles);
+    if (_scope == POYOScopePart) return containsAny([self late], needles);
     for (NSString *n in needles) {
         const char *raw = n.UTF8String;
         if (_payload.length && raw && memmem(_payload.bytes, _payload.length, raw, strlen(raw))) return YES;
@@ -254,15 +254,15 @@ static BOOL isReadable(NSString *s) {
 
 #pragma mark Rules
 
-void OVLLayoutHideIf(NSString *key, OVLSurface surfaces, NSArray<NSString *> *names, BOOL (^test)(OVLLayoutItem *)) {
+void POYOLayoutHideIf(NSString *key, POYOSurface surfaces, NSArray<NSString *> *names, BOOL (^test)(POYOLayoutItem *)) {
     // Core also searches the full text for each needle. Every template name contains ".eml", so that search is
     // skipped and the precise, much cheaper name check happens in the predicate.
-    OVLHideWhen(key, surfaces, @[@".eml"], ^BOOL(OVLComponent *c) {
-        if (![c isKindOfClass:OVLLayoutItem.class]) return NO;
-        OVLLayoutItem *item = (OVLLayoutItem *)c;
+    POYOHideWhen(key, surfaces, @[@".eml"], ^BOOL(POYOComponent *c) {
+        if (![c isKindOfClass:POYOLayoutItem.class]) return NO;
+        POYOLayoutItem *item = (POYOLayoutItem *)c;
         return (!names || [item isNamed:names]) && test(item);
     });
 }
-void OVLLayoutHide(NSString *key, OVLSurface surfaces, NSArray<NSString *> *names) {
-    OVLLayoutHideIf(key, surfaces, names, ^BOOL(OVLLayoutItem *item) { return !item.isProtected; });
+void POYOLayoutHide(NSString *key, POYOSurface surfaces, NSArray<NSString *> *names) {
+    POYOLayoutHideIf(key, surfaces, names, ^BOOL(POYOLayoutItem *item) { return !item.isProtected; });
 }

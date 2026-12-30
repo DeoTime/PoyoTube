@@ -1,4 +1,4 @@
-#include "ovl_logic.h"
+#include "poyo_logic.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -65,7 +65,7 @@ static size_t pad(uint8_t *buf, const uint8_t *tail, size_t left, size_t block, 
     return total;
 }
 
-void ovl_sha256(const void *data, size_t len, uint8_t out[32]) {
+void poyo_sha256(const void *data, size_t len, uint8_t out[32]) {
     uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
     const uint8_t *p = data;
     size_t left = len;
@@ -76,7 +76,7 @@ void ovl_sha256(const void *data, size_t len, uint8_t out[32]) {
     for (int i = 0; i < 32; i++) out[i] = (uint8_t)(h[i / 4] >> (24 - 8 * (i % 4)));
 }
 
-void ovl_sha512(const void *data, size_t len, uint8_t out[64]) {
+void poyo_sha512(const void *data, size_t len, uint8_t out[64]) {
     uint64_t h[8] = {0x6a09e667f3bcc908, 0xbb67ae8584caa73b, 0x3c6ef372fe94f82b, 0xa54ff53a5f1d36f1,
                      0x510e527fade682d1, 0x9b05688c2b3e6c1f, 0x1f83d9abfb41bd6b, 0x5be0cd19137e2179};
     const uint8_t *p = data;
@@ -88,22 +88,22 @@ void ovl_sha512(const void *data, size_t len, uint8_t out[64]) {
     for (int i = 0; i < 64; i++) out[i] = (uint8_t)(h[i / 8] >> (56 - 8 * (i % 8)));
 }
 
-void ovl_hash_prefix(const char *text, int chars, char *out) {
+void poyo_hash_prefix(const char *text, int chars, char *out) {
     uint8_t d[32];
-    ovl_sha256(text, strlen(text), d);
+    poyo_sha256(text, strlen(text), d);
     if (chars < 1) chars = 1;
     if (chars > 64) chars = 64;
     for (int i = 0; i < chars; i++) out[i] = "0123456789abcdef"[i % 2 ? d[i / 2] & 15 : d[i / 2] >> 4];
     out[chars] = 0;
 }
 
-void ovl_public_id(const char *private_id, char out[65]) {
-    ovl_hash_prefix(private_id, 64, out);
-    for (int i = 1; i < 5000; i++) ovl_hash_prefix(out, 64, out); // digests before it writes
+void poyo_public_id(const char *private_id, char out[65]) {
+    poyo_hash_prefix(private_id, 64, out);
+    for (int i = 1; i < 5000; i++) poyo_hash_prefix(out, 64, out); // digests before it writes
 }
 
 // ---- Proof of work -------------------------------------------------------
-int ovl_leading_zero_bits(const uint8_t *b, size_t len) {
+int poyo_leading_zero_bits(const uint8_t *b, size_t len) {
     int n = 0;
     for (size_t i = 0; i < len; i++) {
         if (!b[i]) { n += 8; continue; }
@@ -113,7 +113,7 @@ int ovl_leading_zero_bits(const uint8_t *b, size_t len) {
     return n;
 }
 
-bool ovl_solve_puzzle(const uint8_t challenge[16], int difficulty, uint8_t solution[4]) {
+bool poyo_solve_puzzle(const uint8_t challenge[16], int difficulty, uint8_t solution[4]) {
     // The service guarantees an answer below 10 * 2^difficulty. A larger difficulty than this would only burn battery.
     if (difficulty < 0 || difficulty > 22) return false;
     uint8_t msg[20], digest[64];
@@ -121,8 +121,8 @@ bool ovl_solve_puzzle(const uint8_t challenge[16], int difficulty, uint8_t solut
     uint32_t limit = 10u << difficulty;
     for (uint32_t i = 0; i < limit; i++) {
         for (int j = 0; j < 4; j++) msg[j] = (uint8_t)(i >> 8 * j);
-        ovl_sha512(msg, sizeof msg, digest);
-        if (ovl_leading_zero_bits(digest, sizeof digest) >= difficulty) { memcpy(solution, msg, 4); return true; }
+        poyo_sha512(msg, sizeof msg, digest);
+        if (poyo_leading_zero_bits(digest, sizeof digest) >= difficulty) { memcpy(solution, msg, 4); return true; }
     }
     return false;
 }
@@ -136,41 +136,41 @@ static const double kTailIgnored = 0.8; // no new button for a segment that is a
 static const double kUndoSlack = 2.0;   // the undo seek may also land early
 static const double kUndoWait = 3.0;
 
-void ovl_sched_init(ovl_sched *s, ovl_segment *seg, int count, bool auto_hide, double button_seconds) {
+void poyo_sched_init(poyo_sched *s, poyo_segment *seg, int count, bool auto_hide, double button_seconds) {
     memset(s, 0, sizeof *s);
     s->seg = seg; s->count = count; s->auto_hide = auto_hide; s->button_seconds = button_seconds > 0 ? button_seconds : 4;
     s->button = -1; s->skip_to = -1;
     for (int i = 0; i < count; i++) seg[i].shown_at = -1;
 }
 
-void ovl_sched_replace(ovl_sched *s, ovl_segment *seg, int count, bool auto_hide, double button_seconds) {
-    ovl_sched old = *s;
-    ovl_sched_init(s, seg, count, auto_hide, button_seconds);
+void poyo_sched_replace(poyo_sched *s, poyo_segment *seg, int count, bool auto_hide, double button_seconds) {
+    poyo_sched old = *s;
+    poyo_sched_init(s, seg, count, auto_hide, button_seconds);
     s->started = old.started; s->landed = old.landed; s->tries = old.tries; s->highlight_until = old.highlight_until;
     s->skip_point = old.skip_point; s->skip_from = old.skip_from; s->skip_position = old.skip_position; s->skip_to = old.skip_to; s->skip_at = old.skip_at;
     s->undo_point = old.undo_point; s->undo_armed = old.undo_armed; s->undo_from = old.undo_from; s->undo_to = old.undo_to; s->undo_deadline = old.undo_deadline;
 }
 
-static double end_of(const ovl_segment *g, double duration) { return g->end < duration ? g->end : duration; }
-static bool automatic(const ovl_segment *g) {
-    return !g->point && g->end > g->start && (g->mode == OVL_SEG_AUTO || (g->mode == OVL_SEG_ONCE && !g->spent));
+static double end_of(const poyo_segment *g, double duration) { return g->end < duration ? g->end : duration; }
+static bool automatic(const poyo_segment *g) {
+    return !g->point && g->end > g->start && (g->mode == POYO_SEG_AUTO || (g->mode == POYO_SEG_ONCE && !g->spent));
 }
-static bool skippable(const ovl_segment *g) { return !g->point && g->end > g->start && g->mode >= OVL_SEG_BUTTON; }
-static bool covers(const ovl_segment *g, double t, double duration) { return g->start - kLead <= t && t < end_of(g, duration); }
+static bool skippable(const poyo_segment *g) { return !g->point && g->end > g->start && g->mode >= POYO_SEG_BUTTON; }
+static bool covers(const poyo_segment *g, double t, double duration) { return g->start - kLead <= t && t < end_of(g, duration); }
 
 // Follows overlapping and touching automatic segments so that they are skipped in one seek.
-static double chain_end(const ovl_sched *s, double target, double duration) {
+static double chain_end(const poyo_sched *s, double target, double duration) {
     for (bool grew = true; grew;) {
         grew = false;
         for (int i = 0; i < s->count; i++) {
-            const ovl_segment *g = &s->seg[i];
+            const poyo_segment *g = &s->seg[i];
             if (automatic(g) && g->start <= target + kLead && end_of(g, duration) > target) { target = end_of(g, duration); grew = true; }
         }
     }
     return target;
 }
 
-static void remember(ovl_sched *s, bool point, double from, double position, double to, double now) {
+static void remember(poyo_sched *s, bool point, double from, double position, double to, double now) {
     s->skip_point = point; s->tries = 0;
     s->skip_from = from; s->skip_position = position; s->skip_to = to; s->skip_at = now;
     s->landed = false; s->button = -1;
@@ -179,8 +179,8 @@ static void remember(ovl_sched *s, bool point, double from, double position, dou
 static double seconds_until(double boundary, double t, double rate) { return (boundary - t) / rate; }
 static void sooner(double *wake, double candidate) { if (candidate > 0 && (*wake < 0 || candidate < *wake)) *wake = candidate; }
 
-ovl_step ovl_sched_step(ovl_sched *s, double t, double duration, double rate, double now) {
-    ovl_step r = {.seek = -1, .range_start = -1, .button = -1, .highlight = -1, .wake = -1};
+poyo_step poyo_sched_step(poyo_sched *s, double t, double duration, double rate, double now) {
+    poyo_step r = {.seek = -1, .range_start = -1, .button = -1, .highlight = -1, .wake = -1};
     if (!(t >= 0) || !(duration > 0) || !s->count) return r;
     if (!(rate > 0)) rate = 1;
 
@@ -194,10 +194,10 @@ ovl_step ovl_sched_step(ovl_sched *s, double t, double duration, double rate, do
     }
 
     for (int i = 0; i < s->count; i++) {
-        ovl_segment *g = &s->seg[i];
+        poyo_segment *g = &s->seg[i];
         if (!g->point) { if (!covers(g, t, duration)) g->shown_at = -1; continue; }
-        if (g->mode < OVL_SEG_BUTTON || g->start <= t || g->start > duration) { if (!s->started && g->start <= t) g->spent = true; continue; }
-        if (g->mode >= OVL_SEG_ONCE && !g->spent && !s->started && !undo) {
+        if (g->mode < POYO_SEG_BUTTON || g->start <= t || g->start > duration) { if (!s->started && g->start <= t) g->spent = true; continue; }
+        if (g->mode >= POYO_SEG_ONCE && !g->spent && !s->started && !undo) {
             // Jump there when the video opens, never later.
             s->started = g->spent = true;
             remember(s, true, 0, t, g->start, now);
@@ -238,14 +238,14 @@ ovl_step ovl_sched_step(ovl_sched *s, double t, double duration, double rate, do
 
     if (!undo && !gave_up) {
         for (int i = 0; i < s->count; i++) {
-            ovl_segment *g = &s->seg[i];
+            poyo_segment *g = &s->seg[i];
             if (!automatic(g) || !covers(g, t, duration)) continue;
             double target = chain_end(s, end_of(g, duration), duration), from = g->start;
             if (settled && target <= s->skip_to + 0.01) continue;
             for (int j = 0; j < s->count; j++)
                 if (automatic(&s->seg[j]) && covers(&s->seg[j], t, duration) && s->seg[j].start < from) from = s->seg[j].start;
             for (int j = 0; j < s->count; j++) {
-                ovl_segment *o = &s->seg[j];
+                poyo_segment *o = &s->seg[j];
                 if (!o->point && o->start >= from - 0.01 && end_of(o, duration) <= target + 0.01) o->spent = true;
             }
             remember(s, false, from, t, target, now);
@@ -256,19 +256,19 @@ ovl_step ovl_sched_step(ovl_sched *s, double t, double duration, double rate, do
 
     // Innermost segment wins: latest start, then earliest end.
     for (int i = 0; i < s->count; i++) {
-        ovl_segment *g = &s->seg[i];
+        poyo_segment *g = &s->seg[i];
         if (!skippable(g)) continue;
         bool wouldSkip = automatic(g) && !undo && !gave_up;
         if (g->start - kLead > t) { sooner(&r.wake, seconds_until(g->start, t, rate)); continue; }
         if (!covers(g, t, duration) || wouldSkip || settled) continue;
         sooner(&r.wake, seconds_until(end_of(g, duration), t, rate));
         if (i != s->button && end_of(g, duration) - t <= kTailIgnored) continue;
-        const ovl_segment *best = r.button < 0 ? NULL : &s->seg[r.button];
+        const poyo_segment *best = r.button < 0 ? NULL : &s->seg[r.button];
         if (!best || g->start > best->start || (g->start == best->start && g->end < best->end)) r.button = i;
     }
     s->button = r.button;
     if (r.button >= 0) {
-        ovl_segment *g = &s->seg[r.button];
+        poyo_segment *g = &s->seg[r.button];
         if (g->shown_at < 0) g->shown_at = now;
         r.button_fresh = !s->auto_hide || now - g->shown_at < s->button_seconds;
         if (s->auto_hide && r.button_fresh) sooner(&r.wake, g->shown_at + s->button_seconds - now);
@@ -276,9 +276,9 @@ ovl_step ovl_sched_step(ovl_sched *s, double t, double duration, double rate, do
     return r;
 }
 
-double ovl_sched_skip(ovl_sched *s, int i, double t, double duration, double now) {
+double poyo_sched_skip(poyo_sched *s, int i, double t, double duration, double now) {
     if (i < 0 || i >= s->count) return -1;
-    ovl_segment *g = &s->seg[i];
+    poyo_segment *g = &s->seg[i];
     double target = g->point ? g->start : g->end;
     if (duration > 0 && target > duration) target = duration;
     if (target <= t) return -1;
@@ -289,7 +289,7 @@ double ovl_sched_skip(ovl_sched *s, int i, double t, double duration, double now
     return target;
 }
 
-double ovl_sched_undo(ovl_sched *s, double now) {
+double poyo_sched_undo(poyo_sched *s, double now) {
     if (s->skip_to < 0) return -1;
     s->undo_point = s->skip_point;
     s->undo_from = s->skip_point || s->skip_from > s->skip_position ? s->skip_position : s->skip_from;
@@ -299,13 +299,13 @@ double ovl_sched_undo(ovl_sched *s, double now) {
     return s->skip_position;
 }
 
-double ovl_length_without(const ovl_segment *seg, int count, double duration) {
+double poyo_length_without(const poyo_segment *seg, int count, double duration) {
     double removed = 0, cursor = 0;
     for (;;) {
-        const ovl_segment *next = NULL;
+        const poyo_segment *next = NULL;
         for (int i = 0; i < count; i++) {
-            const ovl_segment *g = &seg[i];
-            if (g->point || g->mode == OVL_SEG_OFF || g->start >= duration || end_of(g, duration) <= cursor) continue;
+            const poyo_segment *g = &seg[i];
+            if (g->point || g->mode == POYO_SEG_OFF || g->start >= duration || end_of(g, duration) <= cursor) continue;
             if (!next || g->start < next->start) next = g;
         }
         if (!next) break;
@@ -317,7 +317,7 @@ double ovl_length_without(const ovl_segment *seg, int count, double duration) {
 }
 
 // ---- Text ----------------------------------------------------------------
-char *ovl_format_time(double seconds, bool millis, char *out, size_t cap) {
+char *poyo_format_time(double seconds, bool millis, char *out, size_t cap) {
     long long ms = seconds > 0 && seconds < 1e9 ? (long long)(seconds * 1000 + 0.5) : 0;
     long long total = ms / 1000, h = total / 3600;
     int m = (int)(total / 60 % 60), s = (int)(total % 60);
@@ -326,7 +326,7 @@ char *ovl_format_time(double seconds, bool millis, char *out, size_t cap) {
     return out;
 }
 
-double ovl_parse_time(const char *text) {
+double poyo_parse_time(const char *text) {
     double parts[3] = {0};
     int n = 0;
     const char *p = text ? text : "";
@@ -391,7 +391,7 @@ static bool has_tag(const char *lang, const char *tag) {
     return !n || !lang[n] || lang[n] == '-' || lang[n] == '_';
 }
 
-char *ovl_format_count(int64_t n, const char *lang, const char *decimal, char *out, size_t cap) {
+char *poyo_format_count(int64_t n, const char *lang, const char *decimal, char *out, size_t cap) {
     if (n < 0) n = 0;
     if (!lang) lang = "";
     if (!decimal || !*decimal) decimal = ".";
@@ -410,26 +410,61 @@ char *ovl_format_count(int64_t n, const char *lang, const char *decimal, char *o
     return out;
 }
 
-ovl_votes ovl_votes_with(ovl_votes v, int mine) {
+poyo_votes poyo_votes_with(poyo_votes v, int mine) {
     if (mine > 0) { if (v.likes > 0) v.likes++; else if (v.raw_likes >= 0) v.raw_likes++; }
     if (mine < 0) v.dislikes++;
     return v;
 }
-int64_t ovl_estimated_likes(const ovl_votes *v) {
+int64_t poyo_estimated_likes(const poyo_votes *v) {
     if (v->likes > 0 || v->raw_likes < 0 || v->raw_dislikes <= 0) return v->likes;
     return (int64_t)((double)v->raw_likes * (double)v->dislikes / (double)v->raw_dislikes);
 }
-double ovl_dislike_share(const ovl_votes *v) {
-    double likes = (double)ovl_estimated_likes(v), all = likes + (double)v->dislikes;
+double poyo_dislike_share(const poyo_votes *v) {
+    double likes = (double)poyo_estimated_likes(v), all = likes + (double)v->dislikes;
     return all > 0 ? (double)v->dislikes / all : 0;
 }
+
+// ---- Colours -------------------------------------------------------------
+bool poyo_parse_color(const char *text, uint32_t *rgb, int *percent) {
+    if (!text) return false;
+    if (*text == '#') text++;
+    uint32_t v = 0;
+    int n = 0;
+    for (; text[n]; n++) {
+        char c = text[n];
+        int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+        if (digit < 0 || n == 8) return false;
+        v = v << 4 | (uint32_t)digit;
+    }
+    if (n != 6 && n != 8) return false;
+    *rgb = v & 0xffffff;
+    *percent = n == 8 ? (int)(((v >> 24) * 100 + 127) / 255) : -1;
+    return true;
+}
+
+// ---- Service checks ------------------------------------------------------
+bool poyo_check_due(double last, double now, double keep) { return !(last >= 0) || now < last || now - last >= keep; }
+
+void poyo_net_note(poyo_net_stats *s, double seconds, poyo_net_result result) {
+    if (!(seconds > 0)) seconds = 0;
+    if (result == POYO_NET_GOOD) {
+        if (!poyo_net_good(s) || seconds < s->shortest) s->shortest = seconds;
+        if (seconds > s->longest) s->longest = seconds;
+        s->total += seconds;
+    } else if (result == POYO_NET_LIMITED) s->limited++;
+    else s->failed++;
+    s->requests++;
+    s->last = seconds; s->last_result = result;
+}
+int64_t poyo_net_good(const poyo_net_stats *s) { return s->requests - s->failed - s->limited; }
+double poyo_net_average(const poyo_net_stats *s) { return poyo_net_good(s) ? s->total / (double)poyo_net_good(s) : 0; }
 
 // ---- Thumbnails ----------------------------------------------------------
 static const struct { const char *name, *still; } kSizes[] = {
     {"default", ""}, {"mqdefault", "mq"}, {"hqdefault", "hq"}, {"sddefault", "sd"}, {"hq720", "hq720_"}, {"maxresdefault", "maxres"}};
 enum { SIZE_SD = 3, SIZE_720 = 4, SIZE_COUNT = 6 };
 
-bool ovl_thumb_parse(const char *url, ovl_thumb *out) {
+bool poyo_thumb_parse(const char *url, poyo_thumb *out) {
     static const char scheme[] = "https://", domain[] = ".ytimg.com/";
     if (!url || strncmp(url, scheme, 8)) return false;
     const char *slash = strchr(url + 8, '/');
@@ -465,12 +500,12 @@ bool ovl_thumb_parse(const char *url, ovl_thumb *out) {
 }
 
 // Stills at the "sd" size look washed out, so 720 is preferred for it.
-int ovl_thumb_still_quality(int quality, bool fast) {
+int poyo_thumb_still_quality(int quality, bool fast) {
     if (quality < SIZE_SD) return quality;
     return fast ? SIZE_SD : quality == SIZE_SD ? SIZE_720 : quality;
 }
 
-bool ovl_thumb_still(const char *url, const ovl_thumb *t, int which, int quality, char *out, size_t cap) {
+bool poyo_thumb_still(const char *url, const poyo_thumb *t, int which, int quality, char *out, size_t cap) {
     if (which < 1 || which > 3 || quality < 0 || quality >= SIZE_COUNT) return false;
     // Numbered hosts such as i9 often lack stills, so always ask the main one.
     int n = snprintf(out, cap, "https://i.ytimg.com/%.*s/%s/%s%d.%.*s", t->path_len, url + t->path_at, t->id, kSizes[quality].still, which,
@@ -478,7 +513,7 @@ bool ovl_thumb_still(const char *url, const ovl_thumb *t, int which, int quality
     return n > 0 && (size_t)n < cap;
 }
 
-bool ovl_swap_image_host(const char *url, char *out, size_t cap) {
+bool poyo_swap_image_host(const char *url, char *out, size_t cap) {
     static const char *const subs[] = {"yt3.", "lh3.", "lh4.", "lh5.", "lh6.", "play-lh."};
     static const char *const roots[] = {"ggpht.com/", "googleusercontent.com/"};
     if (!url || strncmp(url, "https://", 8)) return false;

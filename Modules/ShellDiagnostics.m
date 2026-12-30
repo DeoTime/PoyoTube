@@ -1,33 +1,59 @@
-// Shows which app hooks exist in the installed YouTube version, followed by Overlook's own log lines.
+// Shows which app hooks exist in the installed YouTube version, followed by PoyoTube's own log lines.
 #import <UIKit/UIKit.h>
 #import <OSLog/OSLog.h>
 #import <dlfcn.h>
 #import <objc/runtime.h>
-#import "OVLPlayer.h"
+#import "POYOPlayer.h"
 
-static NSArray<NSArray<NSString *> *> *hookTable(void) { // feature, class, selector ("+" marks a class method)
+extern NSString *POYOShellVersion(void); // ShellUpdates.m
+
+// Feature, class, selector. "+" marks a class method, "|" an alternative class for older versions.
+static NSArray<NSArray<NSString *> *> *hookTable(void) {
     return @[@[@"Settings entry", @"YTSettingsSectionItemManager", @"updateSectionForCategory:withEntry:"],
              @[@"Settings entry (grouped list)", @"YTSettingsGroupData", @"orderedCategories"],
              @[@"Settings entry (flat list)", @"YTAppSettingsPresentationData", @"+settingsCategoryOrder"],
              @[@"Tabs", @"YTPivotBarView", @"setRenderer:"],
-             @[@"Tabs (server response)", @"YTGuideServiceCoordinator", @"handleResponse:withCompletion:"],
+             @[@"Tabs (floating bar)", @"YTFloatingPivotBarView", @"setRenderer:"],
+             @[@"Tabs (cached list)", @"YTPivotBarViewController", @"setRenderer:"],
+             @[@"Tabs (server response)", @"YTGuideServiceCoordinatorImpl|YTGuideServiceCoordinator", @"handleResponse:error:completion:"],
+             @[@"Solid tab bar", @"YTPivotBarView", @"styleBackgroundColors"],
              @[@"Tab labels", @"YTPivotBarItemView", @"setRenderer:"],
              @[@"Notifications tab", @"YTIPivotBarRenderer", @"+pivotSupportedRenderersWithBrowseId:title:iconType:"],
              @[@"Start page (tabs)", @"YTPivotBarViewController", @"selectItemWithPivotIdentifier:"],
              @[@"Start page (other pages)", @"YTCommandResponderEvent", @"+eventWithCommand:fromView:entry:sendClick:firstResponder:"],
-             @[@"Shorts on launch", @"YTShortsStartupCoordinator", @"evaluateResumeToShorts"],
+             @[@"Start page (skipped for links)", @"YTSceneDelegate", @"scene:willConnectToSession:options:"],
+             @[@"Shorts on launch", @"YTShortsStartupCoordinatorImpl|YTShortsStartupCoordinator", @"evaluateResumeToShorts"],
              @[@"Top bar: search", @"YTRightNavigationButtons", @"searchButton"],
              @[@"Top bar: notifications", @"YTRightNavigationButtons", @"notificationButton"],
              @[@"Top bar: create", @"YTRightNavigationButtons", @"creationButton"],
-             @[@"Wide search, logo", @"YTHeaderViewController", @"viewDidLayoutSubviews"],
-             @[@"Background colours", @"YTCommonColorPalette", @"baseBackground"],
-             @[@"Seek bar colour", @"YTPlayerBarSegmentView", @"layoutSubviews"],
+             @[@"Wide search", @"YTHeaderViewController", @"headerView"],
+             @[@"Logo", @"YTHeaderLogoControllerImpl", @"logoView"],
+             @[@"Logo picture", @"YTHeaderLogoControllerImpl", @"updateLogoWithImage:needsRescaling:withYoodle:"],
+             @[@"YouTube and Premium logos", @"YTUIResources", @"+youtubePremiumLogoWithPageStyle:"],
+             @[@"Tab animation", @"YTPivotBarItemView", @"setSelected:"],
+             @[@"Solid top bar", @"YTColdConfig", @"mainAppCoreClientEnableModernIaFrostedTopBar"],
+             @[@"Start page (coming back)", @"YTPivotBarViewController", @"appDidBecomeActive"],
+             @[@"Background colours", @"YTCommonColorPalette|YTColorPalette", @"background1"],
+             @[@"Background colours (by role)", @"YTTokensColorPalette", @"baseBackground"],
+             @[@"Seek bar colour", @"YTPlayerBarProgressDecorationView", @"drawProgressRect:withColor:"],
+             @[@"Seek bar colour (chapters)", @"YTPlayerBarSegmentView", @"setProgressBarColor:"],
+             @[@"Seek bar fade", @"YTBrandGradientView", @"drawRect:"],
              @[@"Seek bar handle", @"YTPlayerBarScrubberDotDecorationView", @"setScrubberDotColor:"],
              @[@"Launch animation", @"YTColdConfig", @"mainAppCoreClientIosEnableStartupAnimation"],
+             @[@"Launch animation speed", @"YTStartupAnimationViewController", @"setUpLottieAnimation"],
+             @[@"Launch animation (newer kind)", @"YTRiveStartupAnimationViewControllerV2", @"viewDidLoad"],
              @[@"Layout override", @"YTCommonUtils", @"+isIPad"],
+             @[@"Layout asked for (car)", @"YTSettingsImpl", @"innerTubeClientFormFactor"],
+             @[@"Layout asked for (car, lists)", @"YTBrowseServiceImpl", @"innerTubeRequestForBrowseRequest:service:refresh:attestationResponseData:"],
+             @[@"Old settings list", @"YTColdConfig", @"mainAppCoreClientEnableCairoSettings"],
+             @[@"Gradient placeholders", @"YTGhostCardView", @"thumbnailView"],
+             @[@"TV sign-in prompt", @"MDXSeamlessSignIn", @"presentSeamlessSignInIfNeeded"],
+             @[@"Feature flag values", @"YTColdConfigMainAppCoreClientImpl", @"initWithColdConfig:"],
+             @[@"Page contents in the log", @"YTInnerTubeCollectionViewController", @"addSectionsFromArray:"],
              @[@"Version override", @"YTVersionUtils", @"+appVersion"],
              @[@"Links", @"YTUIUtils", @"+openURL:"],
              @[@"Keyboard: play and pause", @"YTPlayerViewController", @"pause"],
+             @[@"Keyboard: full screen", @"YTMainAppVideoPlayerOverlayViewController", @"didPressToggleFullscreen"],
              @[@"Keyboard: captions", @"YTMainAppControlsOverlayView", @"closedCaptionsOrSubtitlesButton"]];
 }
 
@@ -40,7 +66,8 @@ static NSArray<NSString *> *hookLines(void) {
     dispatch_once(&once, ^{
         NSMutableArray *lines = [NSMutableArray new];
         for (NSArray<NSString *> *row in hookTable()) {
-            Class cls = objc_getClass(row[1].UTF8String);
+            Class cls = Nil;
+            for (NSString *name in [row[1] componentsSeparatedByString:@"|"]) if (!cls) cls = objc_getClass(name.UTF8String);
             BOOL onClass = [row[2] hasPrefix:@"+"];
             SEL sel = NSSelectorFromString(onClass ? [row[2] substringFromIndex:1] : row[2]);
             BOOL found = cls && (onClass ? class_getClassMethod(cls, sel) : class_getInstanceMethod(cls, sel)) != NULL;
@@ -55,7 +82,7 @@ static NSString *ownLogLines(NSDate *after) {
     // The unified log already keeps NSLog output for this process, so no second buffer is needed.
     dlopen("/System/Library/Frameworks/OSLog.framework/OSLog", RTLD_LAZY);
     OSLogStore *store = [NSClassFromString(@"OSLogStore") storeWithScope:OSLogStoreCurrentProcessIdentifier error:NULL];
-    NSPredicate *ours = [NSPredicate predicateWithFormat:@"composedMessage BEGINSWITH %@", @"[Overlook]"];
+    NSPredicate *ours = [NSPredicate predicateWithFormat:@"composedMessage BEGINSWITH %@", @"[PoyoTube]"];
     OSLogEnumerator *entries = [store entriesEnumeratorWithOptions:0 position:nil predicate:ours error:NULL];
     if (!entries) return @"The system log is not available.";
     NSDateFormatter *clock = [NSDateFormatter new];
@@ -67,9 +94,9 @@ static NSString *ownLogLines(NSDate *after) {
     return lines.count ? [lines componentsJoinedByString:@"\n"] : @"Nothing logged since launch.";
 }
 
-@interface OVLDiagnosticsController : UIViewController
+@interface POYODiagnosticsController : UIViewController
 @end
-@implementation OVLDiagnosticsController { UITextView *_text; UIBarButtonItem *_share; }
+@implementation POYODiagnosticsController { UITextView *_text; UIBarButtonItem *_share; }
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"Diagnostics";
@@ -90,8 +117,8 @@ static NSString *ownLogLines(NSDate *after) {
 }
 - (void)clear { gHiddenBefore = [NSDate date]; [self reload]; }
 - (void)reload {
-    NSString *head = [NSString stringWithFormat:@"YouTube %@\niPadOS %@\n\nHooks in this version of the app\n%@\n\nLog\n",
-        [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?", UIDevice.currentDevice.systemVersion, [hookLines() componentsJoinedByString:@"\n"]];
+    NSString *head = [NSString stringWithFormat:@"PoyoTube %@\nYouTube %@\niPadOS %@\n\nHooks in this version of the app\n%@\n\nLog\n",
+        POYOShellVersion(), [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?", UIDevice.currentDevice.systemVersion, [hookLines() componentsJoinedByString:@"\n"]];
     _text.text = [head stringByAppendingString:@"Loading…"];
     __weak typeof(self) weakSelf = self;
     NSDate *after = gHiddenBefore;
@@ -108,4 +135,4 @@ static NSString *ownLogLines(NSDate *after) {
 }
 @end
 
-UIViewController *OVLShellDiagnosticsController(void) { return [OVLDiagnosticsController new]; }
+UIViewController *POYOShellDiagnosticsController(void) { return [POYODiagnosticsController new]; }

@@ -1,13 +1,13 @@
 // Player state shared between modules. Posted and read on the main thread.
 #import <UIKit/UIKit.h>
 NS_ASSUME_NONNULL_BEGIN
-extern NSString *const OVLVideoChanged;    // new video ID, or nil when playback closes
-extern NSString *const OVLTimeChanged;     // roughly every playback tick
-extern NSString *const OVLFullscreenChanged;
-extern NSString *const OVLOverlayShown;    // userInfo[@"visible"]
+extern NSString *const POYOVideoChanged;    // new video ID, or nil when playback closes
+extern NSString *const POYOTimeChanged;     // roughly every playback tick
+extern NSString *const POYOFullscreenChanged;
+extern NSString *const POYOOverlayShown;    // userInfo[@"visible"]
 
-@interface OVLPlayer : NSObject
-@property (class, readonly) OVLPlayer *shared;
+@interface POYOPlayer : NSObject
+@property (class, readonly) POYOPlayer *shared;
 @property (nonatomic, weak, nullable) UIViewController *controller; // YTPlayerViewController
 @property (nonatomic, readonly, nullable) NSString *videoID;
 @property (nonatomic, readonly) double time, duration; // seconds
@@ -20,17 +20,17 @@ extern NSString *const OVLOverlayShown;    // userInfo[@"visible"]
 @end
 
 // Adds a button to the player's top overlay row. visible is asked on every layout. Implemented in Core.
-@interface OVLOverlayButton : NSObject
+@interface POYOOverlayButton : NSObject
 @property (nonatomic, copy) NSString *identifier, *symbol, *label; // symbol is an SF Symbol name
 @property (nonatomic, copy) BOOL (^visible)(void);
 @property (nonatomic, copy) void (^tap)(UIView *source);
 @property (nonatomic, copy, nullable) void (^longPress)(UIView *source);
 @end
-void OVLAddOverlayButton(OVLOverlayButton *button);
-NSArray<OVLOverlayButton *> *OVLOverlayButtons(void);
+void POYOAddOverlayButton(POYOOverlayButton *button);
+NSArray<POYOOverlayButton *> *POYOOverlayButtons(void);
 
-void OVLToast(NSString *message);
-UIViewController *_Nullable OVLTopController(void);
+void POYOToast(NSString *message);
+UIViewController *_Nullable POYOTopController(void);
 // iPad requires an anchor for sheets; this sets one.
-void OVLPresentSheet(UIAlertController *sheet, UIView *_Nullable source);
+void POYOPresentSheet(UIAlertController *sheet, UIView *_Nullable source);
 NS_ASSUME_NONNULL_END

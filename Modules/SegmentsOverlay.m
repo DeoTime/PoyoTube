@@ -1,7 +1,8 @@
 #import "SegmentsOverlay.h"
-#import "OVLSettings.h"
+#import "POYOSettings.h"
+#import <objc/message.h>
 
-@implementation OVLSegmentOverlay {
+@implementation POYOSegmentOverlay {
     UIButton *_skip, *_highlight, *_notice;
     UIStackView *_buttons, *_draft;
     UILabel *_draftLabel;
@@ -12,9 +13,9 @@
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
     __weak typeof(self) weak = self;
-    _skip = [self pillWithSymbol:@"forward.end.fill" action:^{ OVLSegmentOverlay *s = weak; if (s.onSkip) s.onSkip(); }];
-    _highlight = [self pillWithSymbol:@"star.fill" action:^{ OVLSegmentOverlay *s = weak; if (s.onHighlight) s.onHighlight(); }];
-    _notice = [self pillWithSymbol:@"arrow.uturn.backward" action:^{ OVLSegmentOverlay *s = weak; [s showNotice:nil seconds:0]; if (s.onUndo) s.onUndo(); }];
+    _skip = [self pillWithSymbol:@"forward.end.fill" action:^{ POYOSegmentOverlay *s = weak; if (s.onSkip) s.onSkip(); }];
+    _highlight = [self pillWithSymbol:@"star.fill" action:^{ POYOSegmentOverlay *s = weak; if (s.onHighlight) s.onHighlight(); }];
+    _notice = [self pillWithSymbol:@"arrow.uturn.backward" action:^{ POYOSegmentOverlay *s = weak; [s showNotice:nil seconds:0]; if (s.onUndo) s.onUndo(); }];
     for (UIButton *b in @[_skip, _highlight]) [b addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(held:)]];
 
     _buttons = [[UIStackView alloc] initWithArrangedSubviews:@[_notice, _highlight, _skip]];
@@ -54,14 +55,14 @@
     _draftLabel.font = [UIFont monospacedDigitSystemFontOfSize:14 weight:UIFontWeightMedium];
     _draftLabel.textColor = UIColor.whiteColor; _draftLabel.numberOfLines = 0; _draftLabel.textAlignment = NSTextAlignmentCenter;
     NSArray *symbols = @[@"chevron.left", @"chevron.right", @"mappin.and.ellipse", @"pencil", @"play.circle", @"paperplane", @"xmark"];
-    NSArray *labels = @[@"Step back", @"Step forward", @"Set start or end here", @"Type the times", @"Preview the skip", @"Submit segment", @"Close"];
+    NSArray *labels = @[@"Step back", @"Step forward", @"Use this moment as start, end or highlight", @"Type the times", @"Preview the skip", @"Submit segment", @"Close"];
     UIStackView *row = [UIStackView new];
     row.distribution = UIStackViewDistributionFillEqually;
     __weak typeof(self) weak = self;
     [symbols enumerateObjectsUsingBlock:^(NSString *symbol, NSUInteger i, BOOL *stop) {
         UIButton *b = [UIButton systemButtonWithPrimaryAction:[UIAction actionWithTitle:@"" image:[UIImage systemImageNamed:symbol] identifier:nil handler:^(UIAction *a) {
-            OVLSegmentOverlay *s = weak;
-            if (s.onDraft) s.onDraft((OVLDraftAction)i, a.sender);
+            POYOSegmentOverlay *s = weak;
+            if (s.onDraft) s.onDraft((POYODraftAction)i, a.sender);
         }]];
         b.tintColor = UIColor.whiteColor; b.accessibilityLabel = labels[i]; b.pointerInteractionEnabled = YES;
         NSLayoutConstraint *width = [b.widthAnchor constraintEqualToConstant:44];
@@ -109,13 +110,13 @@
     UIButtonConfiguration *c = b.configuration;
     c.title = title;
     c.titleLineBreakMode = NSLineBreakByTruncatingTail;
-    c.cornerStyle = OVLBool(@"segments.square") ? UIButtonConfigurationCornerStyleFixed : UIButtonConfigurationCornerStyleCapsule;
+    c.cornerStyle = POYOBool(@"segments.square") ? UIButtonConfigurationCornerStyleFixed : UIButtonConfigurationCornerStyleCapsule;
     UIBackgroundConfiguration *background = c.background;
     background.cornerRadius = 0;
     c.background = background;
     if (color) c.imageColorTransformer = ^UIColor *(UIColor *old) { return [color colorWithAlphaComponent:1]; };
     b.configuration = c;
-    _draft.layer.cornerRadius = OVLBool(@"segments.square") ? 0 : 14;
+    _draft.layer.cornerRadius = POYOBool(@"segments.square") ? 0 : 14;
 }
 - (void)setButton:(UIButton *)b title:(NSString *)title color:(UIColor *)color {
     if (title && !b.hidden && [b.configuration.title isEqualToString:title]) return;
@@ -136,21 +137,21 @@
     // VoiceOver users need longer to reach it.
     double shown = UIAccessibilityIsVoiceOverRunning() ? MAX(seconds, 8) : seconds;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(shown * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        OVLSegmentOverlay *s = weak;
+        POYOSegmentOverlay *s = weak;
         if (s && s->_noticeTurn == turn) s->_notice.hidden = YES;
     });
 }
 - (void)showDraft:(NSString *)text {
-    _draft.layer.cornerRadius = OVLBool(@"segments.square") ? 0 : 14;
+    _draft.layer.cornerRadius = POYOBool(@"segments.square") ? 0 : 14;
     _draftLabel.text = text;
     _draft.hidden = !text;
 }
 @end
 
-@implementation OVLSegmentMark
+@implementation POYOSegmentMark
 @end
 
-@implementation OVLSegmentMarks
+@implementation POYOSegmentMarks
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
     self.userInteractionEnabled = NO; self.opaque = NO; self.backgroundColor = UIColor.clearColor;
@@ -159,7 +160,7 @@
     _marks = @[];
     return self;
 }
-- (void)setMarks:(NSArray<OVLSegmentMark *> *)marks { _marks = [marks copy]; self.hidden = !marks.count; [self setNeedsDisplay]; }
+- (void)setMarks:(NSArray<POYOSegmentMark *> *)marks { _marks = [marks copy]; self.hidden = !marks.count; [self setNeedsDisplay]; }
 
 static BOOL isAny(UIView *view, NSArray<NSString *> *names) {
     for (NSString *n in names) { Class c = NSClassFromString(n); if (c && [view isKindOfClass:c]) return YES; }
@@ -167,32 +168,45 @@ static BOOL isAny(UIView *view, NSArray<NSString *> *names) {
 }
 static void findTrack(UIView *view, UIView *bar, int depth, CGRect *track) {
     for (UIView *s in view.subviews) {
-        // [header] Views that draw the played, loaded and chapter parts of the line.
-        if (isAny(s, @[@"YTPlayerBarSegmentedProgressView", @"YTPlayerBarSegmentView", @"YTPlayerBarProgressDecorationView", @"YTPlayerBarRectangleDecorationView"])) {
+        // [21.51.1] Views that draw the played, loaded and chapter parts of the line.
+        if (isAny(s, @[@"YTPlayerBarSegmentedProgressView", @"YTPlayerBarSegmentView", @"YTPlayerBarProgressDecorationView", @"YTPlayerBarRectangleDecorationView",
+                       @"YTPlayerBarSimpleRectangleDecorationView"])) {
             CGRect r = [s convertRect:s.bounds toView:bar];
             if (r.size.height > 0 && r.size.height <= 16 && r.size.width > 0) *track = CGRectIsNull(*track) ? r : CGRectUnion(*track, r);
         }
         if (depth > 0) findTrack(s, bar, depth - 1, track);
     }
 }
+// Where the bar itself says its line is, or CGRectNull. The app hands this rectangle to the pieces it adds to the bar.
+static CGRect statedTrack(UIView *bar) {
+    SEL sel = NSSelectorFromString(@"barFrame"); // [21.51.1]
+    const char *type = [bar respondsToSelector:sel] ? [bar methodSignatureForSelector:sel].methodReturnType : NULL;
+    if (!type || strncmp(type, "{CGRect=", 8)) return CGRectNull;
+    CGRect r = ((CGRect (*)(id, SEL))objc_msgSend)(bar, sel);
+    return r.size.width > 0 && r.size.height > 0 && CGRectContainsRect(CGRectInset(bar.bounds, -1, -1), r) ? r : CGRectNull;
+}
 - (void)placeInBar:(UIView *)bar {
-    CGRect b = bar.bounds, track = CGRectNull;
+    CGRect b = bar.bounds, track = CGRectNull, stated = statedTrack(bar);
     findTrack(bar, bar, 3, &track);
-    // The pieces found may cover only the played part, so take the line's height from them and its width from the bar.
+    if (CGRectIsNull(track) && stated.size.height <= 16) track = stated;
+    // The pieces found may cover only the played part, so take just the line's height from them.
     CGFloat height = CGRectIsNull(track) ? MIN(4, b.size.height) : MIN(MAX(track.size.height, 3), b.size.height);
     CGFloat y = CGRectIsNull(track) ? CGRectGetMidY(b) - height / 2 : CGRectGetMidY(track) - height / 2;
-    CGRect frame = CGRectMake(0, y, b.size.width, height);
+    CGRect frame = CGRectIsNull(stated) ? CGRectMake(0, y, b.size.width, height) : CGRectMake(stated.origin.x, y, stated.size.width, height);
     if (!CGRectEqualToRect(self.frame, frame)) self.frame = frame;
     if (self.superview != bar) [bar addSubview:self];
     // Above the line, below the scrubber handle. Depth instead of view order: reordering here would ask for another layout
     // pass each time the app rebuilds its own pieces.
     self.layer.zPosition = 1;
     for (UIView *s in bar.subviews)
-        if (isAny(s, @[@"YTPlayerBarScrubberDotDecorationView", @"YTPlayerBarScrubberDotView"]) && s.layer.zPosition < 2) s.layer.zPosition = 2; // [header]
+        if (isAny(s, @[@"YTPlayerBarScrubberDotDecorationView", @"YTPlayerBarScrubberDotView"]) && s.layer.zPosition < 2) s.layer.zPosition = 2; // [21.51.1]
+    SEL circle = NSSelectorFromString(@"scrubberCircle"); // [21.51.1] the handle of YTInlinePlayerBarView
+    UIView *handle = [bar respondsToSelector:circle] ? ((id (*)(id, SEL))objc_msgSend)(bar, circle) : nil;
+    if ([handle isKindOfClass:UIView.class] && handle.superview == bar && handle.layer.zPosition < 2) handle.layer.zPosition = 2;
 }
 - (void)drawRect:(CGRect)rect {
     CGFloat width = self.bounds.size.width, height = self.bounds.size.height;
-    for (OVLSegmentMark *m in self.marks) {
+    for (POYOSegmentMark *m in self.marks) {
         CGFloat x = m.from * width, w = m.point ? 6 : MAX((m.to - m.from) * width, 2);
         [m.color setFill];
         UIRectFillUsingBlendMode(CGRectMake(MIN(x, width - w), 0, w, height), kCGBlendModeNormal);

@@ -17,4 +17,4 @@ typedef bool BOOL;
 #ifndef nil
 #define nil ((void *)0)
 #endif
-OVL_EXTERN const char *sel_getName(SEL); OVL_EXTERN SEL sel_registerName(const char *); OVL_EXTERN const char *object_getClassName(id);
+POYO_EXTERN const char *sel_getName(SEL); POYO_EXTERN SEL sel_registerName(const char *); POYO_EXTERN const char *object_getClassName(id);

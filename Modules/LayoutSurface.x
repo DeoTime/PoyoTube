@@ -2,7 +2,7 @@
 // List contents are judged by the controller that owns them, which stays right with several windows open. The
 // shared value set here is for pieces that cannot be traced to a controller, and follows the most recent window.
 #import "LayoutItem.h"
-#import "OVLPlayer.h"
+#import "POYOPlayer.h"
 #import <objc/message.h>
 #import <objc/runtime.h>
 #import <YouTubeHeader/YTICommand.h>
@@ -12,21 +12,22 @@
 #import <YouTubeHeader/YTReelPlayerViewControllerSub.h>
 #import <YouTubeHeader/YTWatchMiniBarViewController.h>
 
-static OVLSurface gBrowse = OVLSurfaceOther; // page behind the player
-static OVLSurface gCover = 0;                // player in front of it, or 0
+static POYOSurface gBrowse = POYOSurfaceOther; // page behind the player
+static POYOSurface gCover = 0;                // player in front of it, or 0
+static BOOL gMini;                           // the player is reduced to the mini player
 
-static void publish(void) { OVLSetCurrentSurface(gCover ?: gBrowse); }
-static void setCover(OVLSurface s) { gCover = s; publish(); }
-static void setBrowse(OVLSurface s) { if (s) { gBrowse = s; publish(); } }
+static void publish(void) { POYOSetCurrentSurface(gCover ?: gBrowse); }
+static void setCover(POYOSurface s) { gCover = s; publish(); }
+static void setBrowse(POYOSurface s) { if (s) { gBrowse = s; publish(); } }
 
-static OVLSurface surfaceOfPage(NSString *page) {
+static POYOSurface surfaceOfPage(NSString *page) {
     if (!page.length) return 0;
-    if ([page isEqualToString:@"FEwhat_to_watch"]) return OVLSurfaceHome;
-    if ([page hasPrefix:@"FEsubscriptions"]) return OVLSurfaceSubscriptions;
-    if ([page hasPrefix:@"FElibrary"] || [page hasPrefix:@"FEhistory"] || [page hasPrefix:@"FEmy_"]) return OVLSurfaceLibrary;
-    if ([page hasPrefix:@"FEshorts"]) return OVLSurfaceShorts;
-    if ([page hasPrefix:@"UC"]) return OVLSurfaceChannel;
-    return OVLSurfaceOther;
+    if ([page isEqualToString:@"FEwhat_to_watch"]) return POYOSurfaceHome;
+    if ([page hasPrefix:@"FEsubscriptions"]) return POYOSurfaceSubscriptions;
+    if ([page hasPrefix:@"FElibrary"] || [page hasPrefix:@"FEhistory"] || [page hasPrefix:@"FEmy_"]) return POYOSurfaceLibrary;
+    if ([page hasPrefix:@"FEshorts"]) return POYOSurfaceShorts;
+    if ([page hasPrefix:@"UC"]) return POYOSurfaceChannel;
+    return POYOSurfaceOther;
 }
 
 static id objectFrom(id target, NSString *name) {
@@ -42,7 +43,7 @@ static id storedObject(id target, const char *name) {
     return type && type[0] == '@' ? object_getIvar(target, ivar) : nil;
 }
 
-// [unverified] property and variable names; the browse endpoint itself is [header].
+// [21.51.1] navigationEndpoint, its variable, and browseEndpoint. The other name is a fallback, and browseId is [header].
 static NSString *pageOf(UIViewController *c) {
     for (NSString *name in @[@"navEndpoint", @"navigationEndpoint"]) {
         id command = objectFrom(c, name) ?: storedObject(c, [@"_" stringByAppendingString:name].UTF8String);
@@ -60,54 +61,68 @@ static BOOL isAny(id object, NSArray<NSString *> *classes) {
     return NO;
 }
 
-OVLSurface OVLSurfaceOfController(UIViewController *controller, BOOL *inPanel) {
+POYOSurface POYOSurfaceOfController(UIViewController *controller, BOOL *inPanel) {
     if (inPanel) *inPanel = NO;
     for (UIViewController *c = controller; c; c = c.parentViewController) {
-        // Class names in these two lists are [header].
-        if (inPanel && isAny(c, @[@"YTEngagementPanelContainerViewController", @"YTMainAppEngagementPanelViewController", @"YTModuleEngagementPanelViewController"])) *inPanel = YES;
-        if (isAny(c, @[@"YTReelPlayerViewController", @"YTReelPlayerViewControllerSub"])) return OVLSurfaceShorts;
-        if (isAny(c, @[@"YTWatchNextResultsViewController", @"YTWatchViewController", @"YTWatchLayerViewController", @"YTNGWatchLayerViewController"])) return OVLSurfaceWatch;
-        if ([NSStringFromClass(c.class) containsString:@"Search"]) return OVLSurfaceSearch; // [unverified]
-        OVLSurface s = surfaceOfPage(pageOf(c));
+        // [21.51.1] The container holds panels only and is a child of the page. Names that version lacks are for older ones.
+        if (inPanel && isAny(c, @[@"YTEngagementPanelContainerViewController", @"YTEngagementPanelViewControllerImpl", @"YTMainAppEngagementPanelViewController", @"YTModuleEngagementPanelViewController"])) *inPanel = YES;
+        // [21.51.1] The queue of a playlist or mix. The user chose it, so what is said about suggestions does not apply to it.
+        if (inPanel && isAny(c, @[@"YTPlaylistPanelCollectionViewController"])) *inPanel = YES;
+        if (isAny(c, @[@"YTReelPlayerViewController", @"YTReelPlayerViewControllerSub"])) return POYOSurfaceShorts;
+        if (isAny(c, @[@"YTWatchNextResultsViewController", @"YTWatchViewController", @"YTWatchLayerViewController", @"YTNGWatchLayerViewController"])) return POYOSurfaceWatch;
+        if ([NSStringFromClass(c.class) containsString:@"Search"]) return POYOSurfaceSearch; // YTSearchResultsViewController is [21.51.1]
+        POYOSurface s = surfaceOfPage(pageOf(c));
         if (s) return s;
     }
     return 0;
 }
 
-// [header] class; the method is UIViewController's.
+// [21.51.1]
 %hook YTInnerTubeCollectionViewController
 - (void)viewWillAppear:(BOOL)animated {
     %orig;
     BOOL panel = NO;
-    OVLSurface s = OVLSurfaceOfController((UIViewController *)self, &panel);
+    POYOSurface s = POYOSurfaceOfController((UIViewController *)self, &panel);
     if (panel) return;
-    if (s == OVLSurfaceWatch) setCover(s);
-    else if (s != OVLSurfaceShorts) setBrowse(s);
+    if (s == POYOSurfaceWatch) { if (!gMini) setCover(s); }
+    else if (s != POYOSurfaceShorts) setBrowse(s);
 }
 %end
 
-static void leaveShorts(void) { if (gCover == OVLSurfaceShorts) setCover(0); }
+// One Shorts player can open over another, and the lower one then disappears after the upper one has appeared.
+static __weak id gShorts;
+static void enterShorts(id player) { gShorts = player; setCover(POYOSurfaceShorts); }
+static void leaveShorts(id player) {
+    id front = gShorts;
+    if (gCover == POYOSurfaceShorts && (!front || front == player)) setCover(0);
+}
 
-// [header] classes; the methods are UIViewController's. Which of the two is used depends on the app version.
+// [21.51.1] class; the methods are UIViewController's. The second class was used by older versions.
 %hook YTReelPlayerViewController
-- (void)viewWillAppear:(BOOL)animated { %orig; setCover(OVLSurfaceShorts); }
-- (void)viewDidDisappear:(BOOL)animated { %orig; leaveShorts(); }
+- (void)viewWillAppear:(BOOL)animated { %orig; enterShorts(self); }
+- (void)viewDidDisappear:(BOOL)animated { %orig; leaveShorts(self); }
 %end
 %hook YTReelPlayerViewControllerSub
-- (void)viewWillAppear:(BOOL)animated { %orig; setCover(OVLSurfaceShorts); }
-- (void)viewDidDisappear:(BOOL)animated { %orig; leaveShorts(); }
+- (void)viewWillAppear:(BOOL)animated { %orig; enterShorts(self); }
+- (void)viewDidDisappear:(BOOL)animated { %orig; leaveShorts(self); }
 %end
 
-// [header] The mini player leaves the page behind it in front.
-%hook YTWatchMiniBarViewController
-- (void)setVisible:(BOOL)visible {
-    %orig;
-    if (visible) { if (gCover == OVLSurfaceWatch) setCover(0); }
-    else if (!gCover && OVLPlayer.shared.videoID && !OVLPlayer.shared.isShort) setCover(OVLSurfaceWatch);
+// The mini player leaves the page behind it in front.
+static void miniPlayerChanged(BOOL visible) {
+    gMini = visible;
+    if (visible) { if (gCover == POYOSurfaceWatch) setCover(0); }
+    else if (!gCover && POYOPlayer.shared.videoID && !POYOPlayer.shared.isShort) setCover(POYOSurfaceWatch);
 }
+// [21.51.1]
+%hook YTWatchFloatingMiniplayerViewController
+- (void)setVisible:(BOOL)visible { %orig; miniPlayerChanged(visible); }
+%end
+// Older versions.
+%hook YTWatchMiniBarViewController
+- (void)setVisible:(BOOL)visible { %orig; miniPlayerChanged(visible); }
 %end
 
-// [unverified] Tab switches, for tabs whose page controller is kept alive and does not reappear.
+// [21.51.1] Tab switches, for tabs whose page controller is kept alive and does not reappear.
 %hook YTPivotBarViewController
 - (void)selectItemWithPivotIdentifier:(id)pivot {
     %orig;
@@ -116,10 +131,10 @@ static void leaveShorts(void) { if (gCover == OVLSurfaceShorts) setCover(0); }
 %end
 
 %ctor {
-    [NSNotificationCenter.defaultCenter addObserverForName:OVLVideoChanged object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
-        OVLPlayer *p = OVLPlayer.shared;
-        if (p.videoID && !p.isShort) setCover(OVLSurfaceWatch);
-        else if (!p.videoID && gCover == OVLSurfaceWatch) setCover(0);
+    [NSNotificationCenter.defaultCenter addObserverForName:POYOVideoChanged object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+        POYOPlayer *p = POYOPlayer.shared;
+        if (!p.videoID) { gMini = NO; if (gCover == POYOSurfaceWatch) setCover(0); }
+        else if (!p.isShort && !gMini) setCover(POYOSurfaceWatch); // the next video can start in the mini player
     }];
     %init;
 }

@@ -31,7 +31,7 @@ command -v "$clang" >/dev/null || die "clang not found (set CLANG)"
 
 # Headers are read from a local copy keyed by content listing: /mnt/c is slow. Concurrent runs are safe because of the rename.
 key=$(find "$here/check.sh" "$here/stubs" "$yt/" "$ps/" -type f -printf '%p %s %T@\n' | sort | cksum | cut -d' ' -f1)
-cache=${TMPDIR:-/tmp}/overlook-check-$(id -u); inc=$cache/$key
+cache=${TMPDIR:-/tmp}/poyotube-check-$(id -u); inc=$cache/$key
 if [ ! -d "$inc" ]; then
     mkdir -p "$cache" && tmp=$(mktemp -d "$cache/new.XXXXXX") || die "cannot write $cache"
     cp -r "$here/stubs" "$tmp/stubs" && mkdir "$tmp/deps" && cp -r "$yt/." "$tmp/deps/YouTubeHeader" && cp -r "$ps/." "$tmp/deps/PSHeader" || die "cannot copy headers"
@@ -49,7 +49,7 @@ out=$(mktemp -d "$cache/run.XXXXXX") || die "cannot write $cache"
 trap 'rm -rf "$out"' EXIT
 
 # Same project flags as the real build, plus Theos' own -Wall -Werror.
-read -r -a cflags < <(sed -n 's/^Overlook_CFLAGS *[:+]*= *//p' Makefile | tr -d '\r')
+read -r -a cflags < <(sed -n 's/^PoyoTube_CFLAGS *[:+]*= *//p' Makefile | tr -d '\r')
 flags=(-target arm64-apple-ios15.0 -nostdlibinc -isystem "$inc/stubs" -isystem "$inc/deps" -IModules -Wall -Werror
        -fblocks -ferror-limit=40 -fno-caret-diagnostics -fno-color-diagnostics "${cflags[@]}")
 [ -n "${STRICT:-}" ] && flags+=(-Wundeclared-selector -Wnullable-to-nonnull-conversion -Wno-error=undeclared-selector -Wno-error=nullable-to-nonnull-conversion)
@@ -122,12 +122,12 @@ awk -v full=$(( $# == 0 && bad == 0 )) -v C='_OBJC_CLASS_$_' '
 cat "$out/link"
 links=$(wc -l < "$out/link")
 # Not fatal: with -fmodules the compiler links imported frameworks by itself, without it these fail to link.
-frameworks=$(sed -n 's/^Overlook_FRAMEWORKS *[:+]*= *//p' Makefile | tr -d '\r' | tr '\n' ' ')
+frameworks=$(sed -n 's/^PoyoTube_FRAMEWORKS *[:+]*= *//p' Makefile | tr -d '\r' | tr '\n' ' ')
 awk -v have="$frameworks" -v C='_OBJC_CLASS_$_' '
     BEGIN { n = split(have, a, " "); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
     FNR == NR { k = $1 " " $2; if (!(k in fw) || ($3 in ok)) fw[k] = $3; next }
     $1 == "U" { s = index($2, C) == 1 ? "C " substr($2, length(C) + 1) : "S " substr($2, 2)
-        if ((s in fw) && !(fw[s] in ok) && !((fw[s], $3) in seen)) { seen[fw[s], $3] = 1; print $3 ": warning: uses " substr(s, 3) " but " fw[s] " is not in Overlook_FRAMEWORKS" } }' "$inc/frameworks" "$out/symbols"
+        if ((s in fw) && !(fw[s] in ok) && !((fw[s], $3) in seen)) { seen[fw[s], $3] = 1; print $3 ": warning: uses " substr(s, 3) " but " fw[s] " is not in PoyoTube_FRAMEWORKS" } }' "$inc/frameworks" "$out/symbols"
 
 if [ $bad = 0 ] && [ "$links" = 0 ]; then echo "check: ${#files[@]} files OK"; exit 0; fi
 echo "check: $bad of ${#files[@]} files failed, $links link problems"

@@ -1,0 +1,9 @@
+Package: app.overlook.tweak
+Name: Overlook
+Version: 0.1.0
+Architecture: iphoneos-arm
+Description: Feed, player and segment-skipping controls for the YouTube app on iPad.
+Maintainer: Overlook contributors
+Author: Overlook contributors
+Section: Tweaks
+Depends: firmware (>= 15.0)

@@ -1,0 +1,4 @@
+.theos/
+packages/
+tools/deps/
+.DS_Store

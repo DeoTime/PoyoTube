@@ -1,0 +1,201 @@
+#import "SegmentsOverlay.h"
+#import "OVLSettings.h"
+
+@implementation OVLSegmentOverlay {
+    UIButton *_skip, *_highlight, *_notice;
+    UIStackView *_buttons, *_draft;
+    UILabel *_draftLabel;
+    NSUInteger _noticeTurn;
+    NSArray<NSLayoutConstraint *> *_pins;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    if (!(self = [super initWithFrame:frame])) return nil;
+    __weak typeof(self) weak = self;
+    _skip = [self pillWithSymbol:@"forward.end.fill" action:^{ OVLSegmentOverlay *s = weak; if (s.onSkip) s.onSkip(); }];
+    _highlight = [self pillWithSymbol:@"star.fill" action:^{ OVLSegmentOverlay *s = weak; if (s.onHighlight) s.onHighlight(); }];
+    _notice = [self pillWithSymbol:@"arrow.uturn.backward" action:^{ OVLSegmentOverlay *s = weak; [s showNotice:nil seconds:0]; if (s.onUndo) s.onUndo(); }];
+    for (UIButton *b in @[_skip, _highlight]) [b addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(held:)]];
+
+    _buttons = [[UIStackView alloc] initWithArrangedSubviews:@[_notice, _highlight, _skip]];
+    _buttons.axis = UILayoutConstraintAxisVertical; _buttons.alignment = UIStackViewAlignmentTrailing; _buttons.spacing = 8;
+    [self buildDraftPanel];
+    for (UIView *v in @[_buttons, _draft]) { v.translatesAutoresizingMaskIntoConstraints = NO; [self addSubview:v]; }
+    UILayoutGuide *safe = self.safeAreaLayoutGuide;
+    // Give way while the player has no size yet, or is minimised.
+    NSLayoutConstraint *left = [_buttons.leadingAnchor constraintGreaterThanOrEqualToAnchor:safe.leadingAnchor constant:12];
+    NSLayoutConstraint *right = [_draft.trailingAnchor constraintLessThanOrEqualToAnchor:safe.trailingAnchor constant:-12];
+    left.priority = right.priority = UILayoutPriorityRequired - 1;
+    [NSLayoutConstraint activateConstraints:@[
+        [_buttons.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
+        left, right,
+        [_buttons.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-64], // clear of the seek bar and its labels
+        [_draft.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12],
+        [_draft.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-64]]];
+    return self;
+}
+
+- (UIButton *)pillWithSymbol:(NSString *)symbol action:(dispatch_block_t)action {
+    UIButtonConfiguration *c = UIButtonConfiguration.filledButtonConfiguration;
+    c.baseBackgroundColor = [UIColor colorWithWhite:0.08 alpha:0.82]; // sits on video, so the same in light and dark
+    c.baseForegroundColor = UIColor.whiteColor;
+    c.image = [UIImage systemImageNamed:symbol];
+    c.imagePadding = 8;
+    c.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithTextStyle:UIFontTextStyleFootnote];
+    c.contentInsets = NSDirectionalEdgeInsetsMake(12, 16, 12, 16);
+    UIButton *b = [UIButton buttonWithConfiguration:c primaryAction:[UIAction actionWithHandler:^(UIAction *a) { action(); }]];
+    b.pointerInteractionEnabled = YES;
+    b.hidden = YES;
+    return b;
+}
+
+- (void)buildDraftPanel {
+    _draftLabel = [UILabel new];
+    _draftLabel.font = [UIFont monospacedDigitSystemFontOfSize:14 weight:UIFontWeightMedium];
+    _draftLabel.textColor = UIColor.whiteColor; _draftLabel.numberOfLines = 0; _draftLabel.textAlignment = NSTextAlignmentCenter;
+    NSArray *symbols = @[@"chevron.left", @"chevron.right", @"mappin.and.ellipse", @"pencil", @"play.circle", @"paperplane", @"xmark"];
+    NSArray *labels = @[@"Step back", @"Step forward", @"Set start or end here", @"Type the times", @"Preview the skip", @"Submit segment", @"Close"];
+    UIStackView *row = [UIStackView new];
+    row.distribution = UIStackViewDistributionFillEqually;
+    __weak typeof(self) weak = self;
+    [symbols enumerateObjectsUsingBlock:^(NSString *symbol, NSUInteger i, BOOL *stop) {
+        UIButton *b = [UIButton systemButtonWithPrimaryAction:[UIAction actionWithTitle:@"" image:[UIImage systemImageNamed:symbol] identifier:nil handler:^(UIAction *a) {
+            OVLSegmentOverlay *s = weak;
+            if (s.onDraft) s.onDraft((OVLDraftAction)i, a.sender);
+        }]];
+        b.tintColor = UIColor.whiteColor; b.accessibilityLabel = labels[i]; b.pointerInteractionEnabled = YES;
+        NSLayoutConstraint *width = [b.widthAnchor constraintEqualToConstant:44];
+        width.priority = UILayoutPriorityDefaultHigh; // may shrink in a narrow window
+        [NSLayoutConstraint activateConstraints:@[width, [b.heightAnchor constraintEqualToConstant:44]]];
+        [row addArrangedSubview:b];
+    }];
+    _draft = [[UIStackView alloc] initWithArrangedSubviews:@[_draftLabel, row]];
+    _draft.axis = UILayoutConstraintAxisVertical;
+    _draft.layoutMarginsRelativeArrangement = YES; _draft.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(8, 6, 0, 6);
+    _draft.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.82];
+    _draft.hidden = YES;
+}
+
+- (void)attachTo:(UIView *)host {
+    if (self.superview == host) { if (host.subviews.lastObject != self) [host bringSubviewToFront:self]; return; }
+    [NSLayoutConstraint deactivateConstraints:_pins ?: @[]];
+    [self removeFromSuperview];
+    self.translatesAutoresizingMaskIntoConstraints = NO;
+    [host addSubview:self];
+    _pins = @[[self.topAnchor constraintEqualToAnchor:host.topAnchor], [self.bottomAnchor constraintEqualToAnchor:host.bottomAnchor],
+              [self.leadingAnchor constraintEqualToAnchor:host.leadingAnchor], [self.trailingAnchor constraintEqualToAnchor:host.trailingAnchor]];
+    [NSLayoutConstraint activateConstraints:_pins];
+}
+
+// Everything except the visible controls belongs to the player underneath.
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = [super hitTest:point withEvent:event];
+    return hit == self || hit == _buttons ? nil : hit;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    // The minimised player and tiny Stage Manager windows have no room for buttons.
+    BOOL tiny = self.bounds.size.width < 280 || self.bounds.size.height < 150;
+    _buttons.alpha = _draft.alpha = tiny ? 0 : 1;
+    _buttons.userInteractionEnabled = _draft.userInteractionEnabled = !tiny;
+}
+
+- (void)held:(UILongPressGestureRecognizer *)g { if (g.state == UIGestureRecognizerStateBegan && self.onTools) self.onTools(); }
+- (BOOL)offersSkip { return !_skip.hidden && _buttons.userInteractionEnabled; }
+- (BOOL)offersHighlight { return !_highlight.hidden && _buttons.userInteractionEnabled; }
+
+- (void)style:(UIButton *)b title:(NSString *)title color:(UIColor *)color {
+    UIButtonConfiguration *c = b.configuration;
+    c.title = title;
+    c.titleLineBreakMode = NSLineBreakByTruncatingTail;
+    c.cornerStyle = OVLBool(@"segments.square") ? UIButtonConfigurationCornerStyleFixed : UIButtonConfigurationCornerStyleCapsule;
+    UIBackgroundConfiguration *background = c.background;
+    background.cornerRadius = 0;
+    c.background = background;
+    if (color) c.imageColorTransformer = ^UIColor *(UIColor *old) { return [color colorWithAlphaComponent:1]; };
+    b.configuration = c;
+    _draft.layer.cornerRadius = OVLBool(@"segments.square") ? 0 : 14;
+}
+- (void)setButton:(UIButton *)b title:(NSString *)title color:(UIColor *)color {
+    if (title && !b.hidden && [b.configuration.title isEqualToString:title]) return;
+    if (!title) { b.hidden = YES; return; }
+    [self style:b title:title color:color];
+    if (b.hidden) UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, title);
+    b.hidden = NO;
+}
+- (void)showSkip:(NSString *)title color:(UIColor *)color { [self setButton:_skip title:title color:color]; }
+- (void)showHighlight:(NSString *)title color:(UIColor *)color { [self setButton:_highlight title:title color:color]; }
+
+- (void)showNotice:(NSString *)text seconds:(double)seconds {
+    NSUInteger turn = ++_noticeTurn;
+    if (!text) { _notice.hidden = YES; return; }
+    _notice.accessibilityHint = @"Goes back to before the skip.";
+    [self setButton:_notice title:text color:nil];
+    __weak typeof(self) weak = self;
+    // VoiceOver users need longer to reach it.
+    double shown = UIAccessibilityIsVoiceOverRunning() ? MAX(seconds, 8) : seconds;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(shown * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        OVLSegmentOverlay *s = weak;
+        if (s && s->_noticeTurn == turn) s->_notice.hidden = YES;
+    });
+}
+- (void)showDraft:(NSString *)text {
+    _draft.layer.cornerRadius = OVLBool(@"segments.square") ? 0 : 14;
+    _draftLabel.text = text;
+    _draft.hidden = !text;
+}
+@end
+
+@implementation OVLSegmentMark
+@end
+
+@implementation OVLSegmentMarks
+- (instancetype)initWithFrame:(CGRect)frame {
+    if (!(self = [super initWithFrame:frame])) return nil;
+    self.userInteractionEnabled = NO; self.opaque = NO; self.backgroundColor = UIColor.clearColor;
+    self.contentMode = UIViewContentModeRedraw;
+    self.isAccessibilityElement = NO;
+    _marks = @[];
+    return self;
+}
+- (void)setMarks:(NSArray<OVLSegmentMark *> *)marks { _marks = [marks copy]; self.hidden = !marks.count; [self setNeedsDisplay]; }
+
+static BOOL isAny(UIView *view, NSArray<NSString *> *names) {
+    for (NSString *n in names) { Class c = NSClassFromString(n); if (c && [view isKindOfClass:c]) return YES; }
+    return NO;
+}
+static void findTrack(UIView *view, UIView *bar, int depth, CGRect *track) {
+    for (UIView *s in view.subviews) {
+        // [header] Views that draw the played, loaded and chapter parts of the line.
+        if (isAny(s, @[@"YTPlayerBarSegmentedProgressView", @"YTPlayerBarSegmentView", @"YTPlayerBarProgressDecorationView", @"YTPlayerBarRectangleDecorationView"])) {
+            CGRect r = [s convertRect:s.bounds toView:bar];
+            if (r.size.height > 0 && r.size.height <= 16 && r.size.width > 0) *track = CGRectIsNull(*track) ? r : CGRectUnion(*track, r);
+        }
+        if (depth > 0) findTrack(s, bar, depth - 1, track);
+    }
+}
+- (void)placeInBar:(UIView *)bar {
+    CGRect b = bar.bounds, track = CGRectNull;
+    findTrack(bar, bar, 3, &track);
+    // The pieces found may cover only the played part, so take the line's height from them and its width from the bar.
+    CGFloat height = CGRectIsNull(track) ? MIN(4, b.size.height) : MIN(MAX(track.size.height, 3), b.size.height);
+    CGFloat y = CGRectIsNull(track) ? CGRectGetMidY(b) - height / 2 : CGRectGetMidY(track) - height / 2;
+    CGRect frame = CGRectMake(0, y, b.size.width, height);
+    if (!CGRectEqualToRect(self.frame, frame)) self.frame = frame;
+    if (self.superview != bar) [bar addSubview:self];
+    // Above the line, below the scrubber handle. Depth instead of view order: reordering here would ask for another layout
+    // pass each time the app rebuilds its own pieces.
+    self.layer.zPosition = 1;
+    for (UIView *s in bar.subviews)
+        if (isAny(s, @[@"YTPlayerBarScrubberDotDecorationView", @"YTPlayerBarScrubberDotView"]) && s.layer.zPosition < 2) s.layer.zPosition = 2; // [header]
+}
+- (void)drawRect:(CGRect)rect {
+    CGFloat width = self.bounds.size.width, height = self.bounds.size.height;
+    for (OVLSegmentMark *m in self.marks) {
+        CGFloat x = m.from * width, w = m.point ? 6 : MAX((m.to - m.from) * width, 2);
+        [m.color setFill];
+        UIRectFillUsingBlendMode(CGRectMake(MIN(x, width - w), 0, w, height), kCGBlendModeNormal);
+    }
+}
+@end

@@ -527,7 +527,7 @@ ReVanced's names are shown without their `revanced_` prefix. PoyoTube stores its
 | `settings_search_entries` | `search.recent` (stored value) | Confirmed hook | The remembered searches. |
 | `last_time_app_was_launched` | - | Not applicable | Only used by ReVanced's own Android start-up checks. |
 | `gms_core_check_updates` | - | Not applicable | GmsCore replaces Google services on Android. The iPad app signs in without it. |
-| `spoof_video_streams` | - | Not applicable | Fetches streams as another Android client because patched Android apps are refused. The iPad app keeps its own player and streams. |
+| `spoof_video_streams` | - | Not applicable | ReVanced changes stream clients on Android. PoyoTube uses [in-app playback recovery](#playback-recovery) on iPad. |
 | `spoof_video_streams_stats_for_nerds` | - | Not applicable | Shows which replacement stream is used. There is none. |
 | `sanitize_sharing_links` | `share_strip_tracking` | Confirmed hook |  |
 | `replace_music_with_youtube` | `share_music_as_youtube` | Confirmed hook |  |
@@ -579,6 +579,14 @@ These are parts of ReVanced that have no switch in its settings, or that are cho
 - Player shortcuts for a hardware keyboard (`keys_on`, `keys_seek_seconds`), and Option-S to skip a segment.
 - Removing the title box and the suggestions below a video (`layout.player.titleBox`, `layout.player.related`).
 - Holding three fingers to open PoyoTube's settings (`shell_hold_to_open`).
+
+## Playback recovery
+
+In **Player → Playback recovery → When playback stops**, Automatic asks the native player for fresh playback data once per video. If that feature is unavailable, the retry fails, playback stalls for 12 seconds during the retry, or the same video fails again, PoyoTube opens [YouTube’s embedded player](https://developers.google.com/youtube/player_parameters) over the watch page near the saved time. You can skip the native retry, use only the retry, or turn off automatic recovery.
+
+The **Open backup player** button in the video controls also works before a cutoff. Tap Done to return to the watch page. The backup has its own YouTube controls and an isolated web session. Some videos require sign-in or disallow embedding. PoyoTube’s native player settings don’t apply inside the embed.
+
+Automatic recovery is for ordinary on-screen videos that have started playing. It skips Shorts, ads, live streams, previews, casting and Picture in Picture. Changing videos cancels a pending retry. **Diagnostics → Playback errors** keeps the last 48 playback messages in memory until you clear them or quit. The update server does not receive them.
 
 ## Known problems and open questions
 

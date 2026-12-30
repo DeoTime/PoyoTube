@@ -6,6 +6,8 @@
 #import "POYOPlayer.h"
 
 extern NSString *POYOShellVersion(void); // ShellUpdates.m
+extern NSString *POYOPlaybackLog(void);  // PlayerErrors.x
+extern void POYOClearPlaybackLog(void);
 
 // Feature, class, selector. "+" marks a class method, "|" an alternative class for older versions.
 static NSArray<NSArray<NSString *> *> *hookTable(void) {
@@ -52,7 +54,9 @@ static NSArray<NSArray<NSString *> *> *hookTable(void) {
              @[@"Page contents in the log", @"YTInnerTubeCollectionViewController", @"addSectionsFromArray:"],
              @[@"Version override", @"YTVersionUtils", @"+appVersion"],
              @[@"Links", @"YTUIUtils", @"+openURL:"],
-             @[@"Playback errors in the log", @"YTSingleVideoController", @"failWithError:"],
+             @[@"Playback errors", @"YTSingleVideoController", @"failWithError:"],
+             @[@"Playback recovery", @"YTSingleVideoController", @"reloadPlayerWithContext:"],
+             @[@"Fresh playback data", @"MLPlayerReloadContext", @"initWithStartPlayback:refreshStreamingData:"],
              @[@"Keyboard: play and pause", @"YTPlayerViewController", @"pause"],
              @[@"Keyboard: full screen", @"YTMainAppVideoPlayerOverlayViewController", @"didPressToggleFullscreen"],
              @[@"Keyboard: captions", @"YTMainAppControlsOverlayView", @"closedCaptionsOrSubtitlesButton"]];
@@ -80,7 +84,7 @@ static NSArray<NSString *> *hookLines(void) {
 }
 
 static NSString *ownLogLines(NSDate *after) {
-    // The unified log already keeps NSLog output for this process, so no second buffer is needed.
+    // Playback errors are shown separately, even when iPadOS hides strings in the unified log.
     dlopen("/System/Library/Frameworks/OSLog.framework/OSLog", RTLD_LAZY);
     OSLogStore *store = [NSClassFromString(@"OSLogStore") storeWithScope:OSLogStoreCurrentProcessIdentifier error:NULL];
     NSPredicate *ours = [NSPredicate predicateWithFormat:@"composedMessage BEGINSWITH %@", @"[PoyoTube]"];
@@ -116,16 +120,19 @@ static NSString *ownLogLines(NSDate *after) {
     self.navigationItem.rightBarButtonItems = @[_share, reload, clear];
     [self reload];
 }
-- (void)clear { gHiddenBefore = [NSDate date]; [self reload]; }
+- (void)clear { gHiddenBefore = [NSDate date]; POYOClearPlaybackLog(); [self reload]; }
 - (void)reload {
-    NSString *head = [NSString stringWithFormat:@"PoyoTube %@\nYouTube %@\niPadOS %@\n\nHooks in this version of the app\n%@\n\nLog\n",
-        POYOShellVersion(), [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?", UIDevice.currentDevice.systemVersion, [hookLines() componentsJoinedByString:@"\n"]];
+    NSString *head = [NSString stringWithFormat:@"PoyoTube %@\nYouTube %@\niPadOS %@\n\nPlayback errors\n%@\n\nHooks in this version of the app\n%@\n\nLog\n",
+        POYOShellVersion(), [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?",
+        UIDevice.currentDevice.systemVersion, POYOPlaybackLog(), [hookLines() componentsJoinedByString:@"\n"]];
     _text.text = [head stringByAppendingString:@"Loading…"];
     __weak typeof(self) weakSelf = self;
     NSDate *after = gHiddenBefore;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSString *log = ownLogLines(after);
-        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf show:[head stringByAppendingString:log]]; });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (gHiddenBefore == after) [weakSelf show:[head stringByAppendingString:log]];
+        });
     });
 }
 - (void)show:(NSString *)text { _text.text = text; }

@@ -16,7 +16,7 @@ PoyoTube_CFLAGS = -fobjc-arc -ICore -IModules -Wno-deprecated-declarations -Wno-
 ifneq ($(PACKAGE_VERSION),)
 PoyoTube_CFLAGS += -DPOYO_VERSION=$(PACKAGE_VERSION)
 endif
-PoyoTube_FRAMEWORKS = UIKit Foundation AVFoundation MediaPlayer SafariServices CoreGraphics QuartzCore Security
+PoyoTube_FRAMEWORKS = UIKit Foundation AVFoundation MediaPlayer SafariServices CoreGraphics QuartzCore Security WebKit
 # Sideloaded builds have no substrate, so use the Objective-C runtime for hooks.
 PoyoTube_LOGOS_DEFAULT_GENERATOR = internal
 
